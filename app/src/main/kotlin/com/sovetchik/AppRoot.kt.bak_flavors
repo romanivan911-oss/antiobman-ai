@@ -1,0 +1,268 @@
+package com.sovetchik
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.sovetchik.core.*
+import com.sovetchik.core.Constants.MAX_CAREGIVERS
+import com.sovetchik.core.policy.match
+import com.sovetchik.core.policy.tokens
+import com.sovetchik.core.score.evaluateState
+import com.sovetchik.core.store.*
+import com.sovetchik.core.summary.SummaryBuilder
+import com.sovetchik.platform.*
+import com.sovetchik.screen.*
+import com.sovetchik.screen.settings.*
+import com.sovetchik.service.AnalysisPipeline
+import com.sovetchik.service.AnalysisService
+import com.sovetchik.service.SeniorGuardService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun AppRoot(store: StoreAdapter, context: Context) {
+    val pipeline = remember {
+        AnalysisPipeline(
+            store = store,
+            audioCapture = AudioCapture(),
+            primaryAsr = VoskAsr(context),
+            fallbackAsr = SystemAsr(context),
+            overlay = OverlayController(context),
+            netClient = NetClient("https://sovetnik.local", store.getInstallId()),
+            enableSpeakerFn = { SpeakerController(context).enableSpeaker() },
+            disableSpeakerFn = { SpeakerController(context).disableSpeaker() },
+            answerCallFn = { CallAnswerController(context).answerIfRinging() },
+            onPushAlert = { block, cgs -> AlertNotifier.showHighAlertPush(context, block, cgs) },
+            gemmaAnalyzer = GemmaAnalyzer(context)
+        )
+    }
+    var state by remember { mutableStateOf(syncBuiltInCategories(store.getAppState()).also { store.saveAppState(it) }) }
+    var screen by remember { mutableStateOf(if (state.onboardingDone) "main" else "onboarding") }
+    var catIdx by remember { mutableStateOf(0) }
+    var listening by remember { mutableStateOf(false) }
+    var alertMsg by remember { mutableStateOf<String?>(null) }
+    var seniorAlarmReason by remember { mutableStateOf<String?>(null) }
+    var seniorGuardOn by remember { mutableStateOf(context.getSharedPreferences("sovetchik_ui", Context.MODE_PRIVATE).getBoolean("senior_guard", true)) }
+    val rootScope = rememberCoroutineScope()
+    var alertTitle by remember { mutableStateOf("🔴 ТРЕВОГА (тест)") }
+    var sosVisible by remember { mutableStateOf(context.getSharedPreferences("sovetchik_ui", Context.MODE_PRIVATE).getBoolean("sos_visible", true)) }
+    val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+
+    LaunchedEffect(seniorGuardOn) {
+        val i = Intent(context, SeniorGuardService::class.java)
+        if (seniorGuardOn) {
+            try { ContextCompat.startForegroundService(context, i) } catch (_: Throwable) {}
+        } else {
+            try { context.stopService(i) } catch (_: Throwable) {}
+        }
+        while (seniorGuardOn) {
+            val r = SeniorGuardService.pendingReason
+            if (r != null) {
+                SeniorGuardService.pendingReason = null
+                seniorAlarmReason = r
+            }
+            delay(1000L)
+        }
+    }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        when (screen) {
+            "onboarding" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Onboarding {
+                    state = state.copy(onboardingDone = true).also { store.saveAppState(it) }
+                    perms.launch(
+                        arrayOf(
+                            Manifest.permission.RECORD_AUDIO,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                            Manifest.permission.BLUETOOTH_CONNECT,
+                            Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
+                            Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS
+                        )
+                    )
+                    screen = "main"
+                }
+            }
+            "main" -> Column(Modifier.fillMaxSize()) {
+                if (listening) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
+                        modifier = Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "🟢 Защита активна: микрофон слушает разговор",
+                            modifier = Modifier.padding(14.dp),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF1B5E20)
+                        )
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    MainScreen(
+                        caregiversCount = state.caregivers.size,
+                        maxCaregivers = MAX_CAREGIVERS,
+                        isInCall = true,
+                        isListening = listening,
+                        onListen = {
+                            if (!listening) {
+                                try { ContextCompat.startForegroundService(context, Intent(context, AnalysisService::class.java)) } catch (_: Throwable) {}
+                                pipeline.startSession(CallRegistry.current() ?: CallContext("Неизвестный", false, null, System.currentTimeMillis(), 0, false))
+                                listening = true
+                            } else {
+                                try { context.stopService(Intent(context, AnalysisService::class.java)) } catch (_: Throwable) {}
+                                pipeline.stopSession()
+                                state = store.getAppState()
+                                listening = false
+                            }
+                        },
+                        onSettings = { state = store.getAppState(); screen = "settings" },
+                        onLog = { state = store.getAppState(); screen = "log" },
+                        onMedDiary = { screen = "med_diary" },
+                        sosEnabled = sosVisible,
+                        onSos = {
+                            val now = System.currentTimeMillis()
+                            val cur = CallRegistry.current()
+                            val num = cur?.number ?: "Кнопка SOS"
+                            val sosBlock = SummaryBlock("sos_$now", RiskLevel.HIGH, "🆘 СРОЧНАЯ ПОМОЩЬ! Нажата кнопка SOS в приложении «Оберег». Номер: $num", now)
+                            val acts = AlertNotifier.showHighAlertPush(context, sosBlock, state.caregivers)
+                            alertTitle = "🆘 СИГНАЛ SOS ОТПРАВЛЕН"
+                            alertMsg = sosBlock.text + if (acts.isNotEmpty()) "\n\n" + acts.joinToString("\n") else ""
+                            state = appendSession(state, SessionRecord("sos_$now", num, now, 0, RiskLevel.HIGH, listOf("manual_sos"), listOf("Нажата кнопка ПОМОЩЬ (SOS)"), acts)).also { store.saveAppState(it) }
+                        }
+                    )
+                }
+                alertMsg?.let { msg ->
+                    AlertDialog(
+                        onDismissRequest = { alertMsg = null },
+                        title = { Text(alertTitle, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB71C1C)) },
+                        text = { Text(msg, fontSize = 18.sp) },
+                        confirmButton = { TextButton(onClick = { alertMsg = null }) { Text("Понятно", fontSize = 20.sp) } }
+                    )
+                }
+            }
+            "settings" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                SettingsHome(
+                    sosEnabled = sosVisible,
+                    onToggleSos = { v ->
+                        sosVisible = v
+                        context.getSharedPreferences("sovetchik_ui", Context.MODE_PRIVATE).edit().putBoolean("sos_visible", v).apply()
+                    },
+                    seniorGuardEnabled = seniorGuardOn,
+                    onToggleSeniorGuard = { v ->
+                        seniorGuardOn = v
+                        context.getSharedPreferences("sovetchik_ui", Context.MODE_PRIVATE).edit().putBoolean("senior_guard", v).apply()
+                    },
+                    onTestFall = { seniorAlarmReason = "Тест: падение и неподвижность"; screen = "main" },
+                    onAiModel = { screen = "ai_model" },
+                    onWearable = { screen = "wearable" },
+                    onCategories = { screen = "categories" },
+                    onCaregivers = { screen = "caregivers" },
+                    onPermissions = {
+                        perms.launch(
+                            arrayOf(
+                                Manifest.permission.RECORD_AUDIO,
+                                Manifest.permission.POST_NOTIFICATIONS,
+                                Manifest.permission.BLUETOOTH_CONNECT,
+                                Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
+                                Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS,
+                                Manifest.permission.ANSWER_PHONE_CALLS
+                            )
+                        )
+                        val ov = OverlayController(context)
+                        if (!ov.canDrawOverlays()) ov.openOverlaySettings()
+                    },
+                    onAccessibilityMic = {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    },
+                    onTestAlert = {
+                        val now = System.currentTimeMillis()
+                        val ctx = CallContext("+79001112233", false, null, now - 45000L, 45, false)
+                        val hits = match(state.categories, tokens("продиктуйте код из смс"), now)
+                        val risk = evaluateState(ctx, hits, state.categories)
+                        val sumBlock = SummaryBuilder.buildIfNeeded(ctx, risk, state.categories, now)
+                        alertTitle = "🔴 ТРЕВОГА (тест)"; alertMsg = sumBlock?.text ?: risk.adviceRu
+                        val acts = if (sumBlock != null) AlertNotifier.showHighAlertPush(context, sumBlock, state.caregivers) else emptyList()
+                        state = appendSession(state, SessionRecord("t_$now", ctx.number, ctx.startedAt, 45, risk.level, hits.map { it.categoryId }, hits.map { it.phrase }, acts)).also { store.saveAppState(it) }
+                        screen = "main"
+                    },
+                    onBack = { screen = "main" }
+                )
+            }
+            "ai_model" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { AiModelScreen { screen = "settings" } }
+            "wearable" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                WearableScreen(
+                    onBack = {
+                        if (seniorGuardOn) {
+                            try {
+                                context.stopService(Intent(context, SeniorGuardService::class.java))
+                                ContextCompat.startForegroundService(context, Intent(context, SeniorGuardService::class.java))
+                            } catch (_: Throwable) {}
+                        }
+                        screen = "settings"
+                    },
+                    onTestPulseAlert = {
+                        seniorAlarmReason = "Критический пульс на часах: 148 уд/мин"
+                        screen = "main"
+                    }
+                )
+            }
+            "categories" -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Box(Modifier.weight(1f)) {
+                    CategoriesScreen(state, { i -> state = state.copy(categories = state.categories.mapIndexed { idx, c -> if (idx == i) c.copy(enabled = !c.enabled) else c }).also { store.saveAppState(it) } }, { i -> catIdx = i; screen = "cat_detail" })
+                }
+                OutlinedButton(onClick = { screen = "settings" }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(60.dp)) { Text("Назад", fontSize = 20.sp) }
+            }
+            "cat_detail" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                state.categories.getOrNull(catIdx)?.let { cat ->
+                    CategoryDetail(cat, { screen = "categories" }, { w -> state = state.copy(categories = state.categories.mapIndexed { i, c -> if (i == catIdx) c.copy(userTriggers = c.userTriggers + w) else c }).also { store.saveAppState(it) } }, { w -> state = state.copy(categories = state.categories.mapIndexed { i, c -> if (i == catIdx) c.copy(userTriggers = c.userTriggers - w) else c }).also { store.saveAppState(it) } })
+                } ?: run { screen = "categories" }
+            }
+            "caregivers" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                CaregiversScreen(state, { n, c -> state = addCaregiver(state, n, c).also { store.saveAppState(it) } }, { id -> state = removeCaregiver(state, id).also { store.saveAppState(it) } }, { screen = "settings" })
+            }
+            "med_diary" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { MedicalDiaryScreen { screen = "main" } }
+            "log" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                LogScreen(state, { screen = "main" }, { state = state.copy(sessions = emptyList()).also { store.saveAppState(it) } })
+            }
+        }
+        seniorAlarmReason?.let { reason ->
+            SeniorAlarmOverlay(
+                reason = reason,
+                onCancelSafe = { seniorAlarmReason = null },
+                onTimeoutAlert = {
+                    val now = System.currentTimeMillis()
+                    val baseText = "🚨 ТРЕВОГА (Охрана 24/7): $reason. Ответа на проверку нет!"
+                    val block = SummaryBlock("fall_$now", RiskLevel.HIGH, baseText, now)
+                    val acts = AlertNotifier.showHighAlertPush(context, block, state.caregivers)
+                    seniorAlarmReason = null
+                    alertTitle = "🚨 СИГНАЛ ТРЕВОГИ ОТПРАВЛЕН"
+                    alertMsg = baseText + "\n\n🎙️ Идёт анализ обстановки вокруг (7 сек)..."
+                    rootScope.launch {
+                        val audioReport = AudioHealthVerifier.assessEnvironment(context)
+                        val fullReport = "$baseText $audioReport"
+                        val followBlock = SummaryBlock("fall_audio_$now", RiskLevel.HIGH, fullReport, System.currentTimeMillis())
+                        val acts2 = AlertNotifier.showHighAlertPush(context, followBlock, state.caregivers)
+                        val allActs = (acts + acts2).distinct()
+                        alertMsg = fullReport + if (allActs.isNotEmpty()) "\n\n" + allActs.joinToString("\n") else ""
+                        state = appendSession(
+                            state,
+                            SessionRecord("fall_$now", "Охрана 24/7", now, 7, RiskLevel.HIGH, listOf("senior_guard"), listOf(reason, audioReport), allActs)
+                        ).also { store.saveAppState(it) }
+                    }
+                }
+            )
+        }
+    }
+}

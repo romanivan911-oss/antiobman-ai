@@ -1,0 +1,13 @@
+﻿plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose"); id("org.jetbrains.kotlin.plugin.serialization") }; android { namespace = "com.sovetchik"; compileSdk = 35; defaultConfig { applicationId = "com.sovetchik"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0"; multiDexEnabled = true }; compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17; isCoreLibraryDesugaringEnabled = true }; kotlinOptions { jvmTarget = "17" }; buildFeatures { compose = true }; sourceSets { getByName("main").java.srcDirs("src/main/kotlin"); getByName("test").java.srcDirs("src/test/kotlin") } }; dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha11")
+ implementation("androidx.core:core-ktx:1.15.0"); implementation("androidx.lifecycle:lifecycle-service:2.8.7"); implementation("androidx.activity:activity-compose:1.9.3"); implementation(platform("androidx.compose:compose-bom:2024.11.00")); implementation("androidx.compose.ui:ui"); implementation("androidx.compose.material3:material3"); implementation("androidx.security:security-crypto:1.1.0-alpha06"); implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3"); implementation("com.squareup.okhttp3:okhttp:4.12.0"); coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4"); implementation("com.alphacephei:vosk-android:0.3.47"); implementation("com.google.mediapipe:tasks-genai:0.10.22"); testImplementation("junit:junit:4.13.2"); testImplementation("org.jetbrains.kotlin:kotlin-test:2.0.21") }
+
+
+
+
+configurations.all {
+    exclude(group = "com.google.guava", module = "listenablefuture")
+    resolutionStrategy {
+        force("com.google.protobuf:protobuf-javalite:3.25.5")
+    }
+}

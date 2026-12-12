@@ -1,0 +1,10 @@
+.aider*
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.hprof
+*.zip
+*.apk
+.idea/
