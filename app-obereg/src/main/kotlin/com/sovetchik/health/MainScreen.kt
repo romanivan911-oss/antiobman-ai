@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.*
 import com.sovetchik.core.health.*
 import com.sovetchik.core.store.HealthProfileStore
 import com.sovetchik.platform.VoiceNoteHelper
+import com.sovetchik.screen.IceCardStore
 import com.sovetchik.screen.VoiceCardsPanel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,6 +41,7 @@ fun MainScreen(
     onIceCard: () -> Unit = {},
     onQuickRecord: (Biomarker, Double, String) -> Unit = { _, _, _ -> },
     onCommitVoiceCards: (List<DraftCard>) -> Unit = {},
+    onVoiceCodeWordSos: (String) -> Unit = {},
     sosEnabled: Boolean = true,
     onSos: () -> Unit = {}
 ) {
@@ -106,14 +108,19 @@ fun MainScreen(
                         voiceError = null
                         VoiceNoteHelper.recordAndParse(ctx)
                             .onSuccess { res ->
-                                val bpTh = UserThreshold(Biomarker.BLOOD_PRESSURE, maxAllowed = 140.0, maxSecondary = 90.0, labelRu = "140/90")
-                                val meds = HealthProfileStore.getMedications(ctx)
-                                val built = DraftCardBuilder.buildFromTranscript(res.note, meds, bpTh)
-                                if (built.isEmpty()) {
-                                    voiceError = "Услышано: «${res.note}». Назовите показатель, лекарство или сообщение близким."
+                                val iceCard = IceCardStore.load(ctx)
+                                if (AllergySosDetector.matchesCodeWord(res.note, activeProfiles, iceCard)) {
+                                    onVoiceCodeWordSos(res.note)
                                 } else {
-                                    draftTranscript = res.note
-                                    draftCards = built
+                                    val bpTh = UserThreshold(Biomarker.BLOOD_PRESSURE, maxAllowed = 140.0, maxSecondary = 90.0, labelRu = "140/90")
+                                    val meds = HealthProfileStore.getMedications(ctx)
+                                    val built = DraftCardBuilder.buildFromTranscript(res.note, meds, bpTh)
+                                    if (built.isEmpty()) {
+                                        voiceError = "Услышано: «${res.note}». Назовите показатель, лекарство или сообщение близким."
+                                    } else {
+                                        draftTranscript = res.note
+                                        draftCards = built
+                                    }
                                 }
                             }
                             .onFailure { e -> voiceError = e.message }

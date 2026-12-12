@@ -79,6 +79,7 @@ data class IceCard(
     val lastReactionDate: String = "",
     val autoInjectorExpiry: String = "",
     val bystanderInstructions: String = "",
+    val voiceCodeWord: String = "оберег тревога",
     val conditions: String = "",
     val medications: String = ""
 )

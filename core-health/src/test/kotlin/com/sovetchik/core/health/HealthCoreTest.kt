@@ -68,4 +68,26 @@ class HealthCoreTest {
         // 4. Для профиля Женское здоровье — не срабатывает
         assertEquals(SeniorTriggerAction.NONE, SeniorCheckInPolicy.evaluateBattery(quiet, SeniorMonitorState(), 10, false))
     }
+
+    @Test
+    fun allergyCodeWordTriggersSosWithIceCard() {
+        val ice = IceCard(
+            fullName = "Иванова Мария Петровна",
+            allergies = "Арахис, укусы ос",
+            autoInjectorExpiry = "10.2027",
+            bystanderInstructions = "Ввести эпинефрин в наружную поверхность бедра и вызвать 112",
+            voiceCodeWord = "красный маяк"
+        )
+        val allergyProfile = setOf(HealthProfile.ALLERGY_ANAPHYLAXIS)
+        val quietProfile = setOf(HealthProfile.ANXIETY_SLEEP)
+
+        // Личное кодовое слово срабатывает для профиля аллергии
+        assertTrue(AllergySosDetector.matchesCodeWord("Пожалуйста красный маяк скорее", allergyProfile, ice))
+        // Не срабатывает для профиля Паника/сон (приватность по умолчанию)
+        assertFalse(AllergySosDetector.matchesCodeWord("красный маяк", quietProfile, ice))
+
+        val payload = AllergySosDetector.buildEmergencyPayload(ice, "красный маяк")
+        assertTrue(payload.contains("Арахис, укусы ос"))
+        assertTrue(payload.contains("эпинефрин"))
+    }
 }

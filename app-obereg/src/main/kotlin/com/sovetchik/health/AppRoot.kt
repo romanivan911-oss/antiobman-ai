@@ -140,11 +140,24 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                             alertMsg = logNotes.joinToString("\n")
                         }
                     },
+                    onVoiceCodeWordSos = { spokenPhrase ->
+                        val now = System.currentTimeMillis()
+                        val payload = AllergySosDetector.buildEmergencyPayload(IceCardStore.load(context), spokenPhrase)
+                        val b = SummaryBlock("allergy_voice_$now", RiskLevel.URGENT, payload, now)
+                        val acts = AlertNotifier.showHighAlertPush(context, b, state.caregivers)
+                        alertTitle = "🆘 ТРЕВОГА ПО КОДОВОМУ СЛОВУ ОТПРАВЛЕНА"
+                        alertMsg = payload + if (acts.isNotEmpty()) "\n\n" + acts.joinToString("\n") else ""
+                        state = state.copy(events = state.events + SessionRecord("allergy_voice_$now", "Голосовой SOS (Аллергия)", now, 0, RiskLevel.URGENT, listOf("allergy_voice_sos"), listOf(spokenPhrase), acts)).also { store.saveState(it) }
+                    },
                     sosEnabled = sosVisible
                 ) {
                     val now = System.currentTimeMillis()
-                    val iceSuffix = if (HealthProfile.ALLERGY_ANAPHYLAXIS in activeProfiles && context.getSharedPreferences("obereg_ice_card", Context.MODE_PRIVATE).getString("ice_json", "").orEmpty().isNotBlank()) " Карта аллергенов ICE приложена." else ""
-                    val b = SummaryBlock("sos_$now", RiskLevel.URGENT, "🆘 Нажата кнопка ПОМОЩЬ (SOS) в «Оберег: Здоровье».$iceSuffix", now)
+                    val text = if (HealthProfile.ALLERGY_ANAPHYLAXIS in activeProfiles) {
+                        AllergySosDetector.buildEmergencyPayload(IceCardStore.load(context))
+                    } else {
+                        "🆘 Нажата кнопка ПОМОЩЬ (SOS) в «Оберег: Здоровье»."
+                    }
+                    val b = SummaryBlock("sos_$now", RiskLevel.URGENT, text, now)
                     val acts = AlertNotifier.showHighAlertPush(context, b, state.caregivers)
                     alertTitle = "🆘 СООБЩЕНИЕ БЛИЗКИМ ОТПРАВЛЕНО"
                     alertMsg = b.text + if (acts.isNotEmpty()) "\n\n" + acts.joinToString("\n") else ""
