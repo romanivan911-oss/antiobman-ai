@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.*
 import com.sovetchik.core.health.*
 import com.sovetchik.core.store.HealthProfileStore
 import com.sovetchik.platform.VoiceNoteHelper
+import com.sovetchik.screen.BreathingTimerCard
 import com.sovetchik.screen.IceCardStore
 import com.sovetchik.screen.VoiceCardsPanel
 import kotlinx.coroutines.delay
@@ -215,11 +216,9 @@ fun MainScreen(
 
             if (HealthProfile.ANXIETY_SLEEP in activeProfiles) {
                 Spacer(Modifier.height(10.dp))
-                FilledTonalButton(
-                    onClick = { onQuickRecord(Biomarker.BREATHING_PRACTICE, 1.0, "Дыхательная практика выполнена") },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) { Text("🌿 Записать дыхательную практику", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                BreathingTimerCard { summary ->
+                    onQuickRecord(Biomarker.BREATHING_PRACTICE, 1.0, summary)
+                }
             }
 
             Spacer(Modifier.height(12.dp))
