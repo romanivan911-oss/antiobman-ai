@@ -36,6 +36,7 @@ fun MainScreen(
     onSettings: () -> Unit = {},
     onLog: () -> Unit = {},
     onMedDiary: () -> Unit = {},
+    onMedications: () -> Unit = {},
     onIceCard: () -> Unit = {},
     onQuickRecord: (Biomarker, Double, String) -> Unit = { _, _, _ -> },
     onCommitVoiceCards: (List<DraftCard>) -> Unit = {},
@@ -217,6 +218,10 @@ fun MainScreen(
             Spacer(Modifier.height(12.dp))
             FilledTonalButton(onClick = onMedDiary, modifier = Modifier.fillMaxWidth().heightIn(min = 62.dp), shape = RoundedCornerShape(18.dp)) {
                 Text("❤️ Дневник и сводка для врача", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            FilledTonalButton(onClick = onMedications, modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp), shape = RoundedCornerShape(18.dp)) {
+                Text("💊 Мои лекарства (таблетница)", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(8.dp))
             FilledTonalButton(onClick = onIceCard, modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp), shape = RoundedCornerShape(18.dp)) {

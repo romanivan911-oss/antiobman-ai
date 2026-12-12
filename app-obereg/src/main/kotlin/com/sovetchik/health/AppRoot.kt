@@ -77,6 +77,7 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                     onSettings = { state = store.getState(); screen = "settings" },
                     onLog = { state = store.getState(); screen = "log" },
                     onMedDiary = { screen = "med_diary" },
+                    onMedications = { screen = "medications" },
                     onIceCard = { screen = "ice_card" },
                     onQuickRecord = { biomarker, value1, note ->
                         val now = System.currentTimeMillis()
@@ -116,10 +117,15 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                                     logNotes.add("Записано АД: $bpSummary")
                                 }
                                 is DraftCard.MedicationCard -> {
-                                    val medName = card.resolvedMedication?.name ?: "Препарат"
+                                    val med = card.resolvedMedication
+                                    val medName = med?.name ?: "Препарат"
                                     val tag = if (card.missed) "Пропуск: $medName" else "Приём: $medName"
                                     val retro = if (card.source == MeasurementSource.RETROSPECTIVE) " (задним числом)" else ""
                                     logNotes.add("$tag$retro")
+                                    if (card.missed && med?.isCritical == true && HealthProfileCatalog.canSendAutoAlert(activeProfiles, CaregiverAlertType.MISSED_CRITICAL_MED)) {
+                                        AlertNotifier.showHighAlertPush(context, SummaryBlock("med_$now", RiskLevel.URGENT, "Пропущен критический препарат: $medName$retro.", now), state.caregivers)
+                                        logNotes.add("Сообщили близким о пропуске: $medName")
+                                    }
                                 }
                                 is DraftCard.CaregiverMessageCard -> {
                                     val finalBody = if (card.includeMeasurements && bpSummary.isNotBlank()) "${card.messageText} [Показатели: $bpSummary]" else card.messageText
@@ -149,6 +155,22 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                 }
             }
             "med_diary" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { MedicalDiaryScreen { screen = "main" } }
+            "medications" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                MedicationsScreen(
+                    onLogIntake = { med, missed ->
+                        val now = System.currentTimeMillis()
+                        val note = if (missed) "Пропуск: ${med.name} ${med.dose}".trim() else "Приём: ${med.name} ${med.dose}".trim()
+                        HealthProfileStore.addMeasurement(context, Measurement(UUID.randomUUID().toString(), Biomarker.MEDICATION, if (missed) 0.0 else 1.0, recordedAtMs = now, note = note))
+                        val acts = if (missed && med.isCritical && HealthProfileCatalog.canSendAutoAlert(activeProfiles, CaregiverAlertType.MISSED_CRITICAL_MED)) {
+                            AlertNotifier.showHighAlertPush(context, SummaryBlock("med_$now", RiskLevel.URGENT, "Пропущен критический препарат: ${med.name}.", now), state.caregivers)
+                        } else emptyList()
+                        state = state.copy(events = state.events + SessionRecord("med_$now", "Таблетница", now, 0, if (missed && med.isCritical) RiskLevel.URGENT else RiskLevel.CALM, listOf("medication"), listOf(note), acts)).also { store.saveState(it) }
+                        alertTitle = if (missed) "Отмечен пропуск" else "Приём записан"
+                        alertMsg = note + if (acts.isNotEmpty()) "\nСообщили близким." else ""
+                    },
+                    onBack = { screen = "main" }
+                )
+            }
             "ice_card" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { IceCardScreen { screen = "main" } }
             "settings" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 SettingsHome(
