@@ -10,8 +10,8 @@ android {
         applicationId = "com.sovetchik.health"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0-health"
+        versionCode = 5
+        versionName = "1.0.0-health-rc1"
         multiDexEnabled = true
     }
     compileOptions {
@@ -23,9 +23,12 @@ android {
     sourceSets { getByName("main").java.directories.add("src/main/kotlin") }
 }
 dependencies {
-    implementation(project(":core"))
-    implementation(project(":core-platform"))
-    implementation("androidx.health.connect:connect-client:1.1.0-alpha11")
+    implementation(project(":core-common"))
+    implementation(project(":core-health"))
+    implementation(project(":platform-core"))
+    implementation(project(":platform-audio"))
+    implementation(project(":platform-alert"))
+    implementation(project(":platform-health"))
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 configurations.all { resolutionStrategy { force("com.google.protobuf:protobuf-javalite:3.25.5") } }

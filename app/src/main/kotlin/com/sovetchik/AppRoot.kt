@@ -203,23 +203,6 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                 )
             }
             "ai_model" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { AiModelScreen { screen = "settings" } }
-            "wearable" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                WearableScreen(
-                    onBack = {
-                        if (seniorGuardOn) {
-                            try {
-                                context.stopService(Intent(context, AnalysisService::class.java))
-                                ContextCompat.startForegroundService(context, Intent(context, AnalysisService::class.java))
-                            } catch (_: Throwable) {}
-                        }
-                        screen = "settings"
-                    },
-                    onTestPulseAlert = {
-                        seniorAlarmReason = "Критический пульс на часах: 148 уд/мин"
-                        screen = "main"
-                    }
-                )
-            }
             "categories" -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Box(Modifier.weight(1f)) {
                     CategoriesScreen(state, { i -> state = state.copy(categories = state.categories.mapIndexed { idx, c -> if (idx == i) c.copy(enabled = !c.enabled) else c }).also { store.saveAppState(it) } }, { i -> catIdx = i; screen = "cat_detail" })
@@ -232,7 +215,7 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                 } ?: run { screen = "categories" }
             }
             "caregivers" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                CaregiversScreen(state, { n, c -> state = addCaregiver(state, n, c).also { store.saveAppState(it) } }, { id -> state = removeCaregiver(state, id).also { store.saveAppState(it) } }, { screen = "settings" })
+                CaregiversScreen(com.sovetchik.core.common.CommonState(caregivers = state.caregivers), { n, c -> state = addCaregiver(state, n, c).also { store.saveAppState(it) } }, { id -> state = removeCaregiver(state, id).also { store.saveAppState(it) } }, { screen = "settings" })
             }
             "med_diary" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { Unit }
             "scam_check" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { ScamCheckScreen(initialSharedText = sharedPayload) { sharedPayload = ""; screen = "main" } }

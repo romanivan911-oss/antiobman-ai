@@ -199,7 +199,7 @@ class AnalysisPipeline(
         val cgs = store.getCaregivers()
         val pushActions = onPushAlert(block, cgs)
         pushActions.forEach { if (it !in sessionActions) sessionActions.add(it) }
-        if (netClient.postAlert(block, cgs)) {
+        if (netClient.postSummaryAlert(block, cgs)) {
             val tgAct = "Отправлено в Telegram"
             if (tgAct !in sessionActions) sessionActions.add(tgAct)
         }
