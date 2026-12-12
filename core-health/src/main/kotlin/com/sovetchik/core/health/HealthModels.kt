@@ -4,12 +4,36 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class HealthProfile {
-    SENIOR, HYPERTENSION_HEART, DIABETES, PREGNANCY, WOMENS_HEALTH, NEURO_EPISODES, RESPIRATORY, ANXIETY_SLEEP
+    SENIOR,
+    WOMENS_HEALTH,
+    PREGNANCY,
+    HYPERTENSION_HEART,
+    DIABETES,
+    NEURO_EPISODES,
+    RESPIRATORY,
+    ALLERGY_ANAPHYLAXIS,
+    POST_OP_REHAB,
+    ANXIETY_SLEEP
 }
 
 @Serializable
 enum class Biomarker {
-    BLOOD_PRESSURE, PULSE, GLUCOSE, CARBS_XE, INSULIN, SPO2, STEPS, WEIGHT, CYCLE_NOTE, EPISODE, MEDICATION
+    BLOOD_PRESSURE,
+    PULSE,
+    GLUCOSE,
+    CARBS_XE,
+    INSULIN,
+    SPO2,
+    STEPS,
+    WEIGHT,
+    TEMPERATURE,
+    INHALER_PUFF,
+    FETAL_MOVEMENT,
+    EDEMA_FLAG,
+    CYCLE_NOTE,
+    EPISODE,
+    BREATHING_PRACTICE,
+    MEDICATION
 }
 
 @Serializable
@@ -43,6 +67,7 @@ data class MedicationItem(
     val name: String,
     val dose: String = "",
     val timesOfDay: List<String> = emptyList(),
+    val isCritical: Boolean = false,
     val active: Boolean = true
 )
 
@@ -51,6 +76,9 @@ data class IceCard(
     val fullName: String = "",
     val bloodType: String = "",
     val allergies: String = "",
+    val lastReactionDate: String = "",
+    val autoInjectorExpiry: String = "",
+    val bystanderInstructions: String = "",
     val conditions: String = "",
     val medications: String = ""
 )

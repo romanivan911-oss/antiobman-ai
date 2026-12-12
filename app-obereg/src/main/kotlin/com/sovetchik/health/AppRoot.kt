@@ -19,10 +19,8 @@ import com.sovetchik.core.common.CommonConstants.MAX_CAREGIVERS
 import com.sovetchik.core.common.AlertMessage as SummaryBlock
 import com.sovetchik.core.common.EventRecord as SessionRecord
 import com.sovetchik.core.common.AlertSeverity as RiskLevel
-import com.sovetchik.core.health.DraftCard
-import com.sovetchik.core.health.MeasurementSource
-import com.sovetchik.core.store.HealthEntry
-import com.sovetchik.core.store.MedicalDiaryStore
+import com.sovetchik.core.health.*
+import com.sovetchik.core.store.*
 import com.sovetchik.platform.*
 import com.sovetchik.screen.*
 import com.sovetchik.screen.settings.*
@@ -34,6 +32,7 @@ import java.util.UUID
 @Composable
 fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: String = "") {
     var state by remember { mutableStateOf(store.getState()) }
+    var activeProfiles by remember { mutableStateOf(HealthProfileStore.getActiveProfiles(context)) }
     var screen by remember { mutableStateOf(if (state.onboardingDone) "main" else "onboarding") }
     var alertMsg by remember { mutableStateOf<String?>(null) }
     var alertTitle by remember { mutableStateOf("🆘 СООБЩЕНИЕ БЛИЗКИМ ОТПРАВЛЕНО") }
@@ -59,6 +58,12 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                 Onboarding {
                     state = state.copy(onboardingDone = true).also { store.saveState(it) }
                     perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACCESS_FINE_LOCATION))
+                    screen = "profiles"
+                }
+            }
+            "profiles" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                ProfileSelectorScreen {
+                    activeProfiles = HealthProfileStore.getActiveProfiles(context)
                     screen = "main"
                 }
             }
@@ -67,10 +72,36 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                     caregiversCount = state.caregivers.size,
                     maxCaregivers = MAX_CAREGIVERS,
                     seniorGuardOn = seniorGuardOn,
+                    activeProfiles = activeProfiles,
+                    onProfiles = { screen = "profiles" },
                     onSettings = { state = store.getState(); screen = "settings" },
                     onLog = { state = store.getState(); screen = "log" },
                     onMedDiary = { screen = "med_diary" },
                     onIceCard = { screen = "ice_card" },
+                    onQuickRecord = { biomarker, value1, note ->
+                        val now = System.currentTimeMillis()
+                        val all = HealthProfileStore.addMeasurement(context, Measurement(UUID.randomUUID().toString(), biomarker, value1, recordedAtMs = now, note = note))
+                        val dayAgo = now - 24L * 60 * 60 * 1000
+                        val label = when (biomarker) {
+                            Biomarker.GLUCOSE -> "Сахар: $value1 ммоль/л ($note)"
+                            Biomarker.INHALER_PUFF -> {
+                                val count24h = all.count { it.biomarker == Biomarker.INHALER_PUFF && it.recordedAtMs >= dayAgo }
+                                if (count24h > 4 && HealthProfileCatalog.canSendAutoAlert(activeProfiles, CaregiverAlertType.INHALER_OVER_DAILY_LIMIT)) {
+                                    AlertNotifier.showHighAlertPush(context, SummaryBlock("inh_$now", RiskLevel.URGENT, "Ингалятор использован $count24h раз за 24 часа.", now), state.caregivers)
+                                }
+                                "Ингалятор: +1 (за 24 ч: $count24h)"
+                            }
+                            Biomarker.FETAL_MOVEMENT -> "Шевеления: +1 (за 24 ч: ${all.count { it.biomarker == Biomarker.FETAL_MOVEMENT && it.recordedAtMs >= dayAgo }})"
+                            Biomarker.TEMPERATURE -> "Температура: $value1 °C ($note)"
+                            Biomarker.CYCLE_NOTE -> "Отметка цикла и самочувствия"
+                            Biomarker.EPISODE -> "Эпизод / приступ записан вручную"
+                            Biomarker.BREATHING_PRACTICE -> "Дыхательная практика записана"
+                            else -> "Запись: $value1"
+                        }
+                        state = state.copy(events = state.events + SessionRecord("m_$now", "Дневник профиля", now, 0, RiskLevel.CALM, listOf(biomarker.name), listOf(label))).also { store.saveState(it) }
+                        alertTitle = "Записано"
+                        alertMsg = label
+                    },
                     onCommitVoiceCards = { confirmedCards ->
                         val now = System.currentTimeMillis()
                         val logNotes = mutableListOf<String>()
@@ -78,8 +109,7 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                         for (card in confirmedCards) {
                             when (card) {
                                 is DraftCard.MeasurementCard -> {
-                                    val s = card.value1.toInt()
-                                    val d = card.value2?.toInt() ?: 0
+                                    val s = card.value1.toInt(); val d = card.value2?.toInt() ?: 0
                                     val retroNote = if (card.source == MeasurementSource.RETROSPECTIVE) "Задним числом" else "Голосовой ввод"
                                     MedicalDiaryStore.addEntry(context, HealthEntry(UUID.randomUUID().toString(), now, s, d, 0, retroNote))
                                     bpSummary = "$s/$d (порог 140/90)"
@@ -92,13 +122,8 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                                     logNotes.add("$tag$retro")
                                 }
                                 is DraftCard.CaregiverMessageCard -> {
-                                    val finalBody = if (card.includeMeasurements && bpSummary.isNotBlank()) {
-                                        "${card.messageText} [Записанные показатели: $bpSummary]"
-                                    } else {
-                                        card.messageText
-                                    }
-                                    val block = SummaryBlock("voice_$now", RiskLevel.ATTENTION, finalBody, now)
-                                    AlertNotifier.showHighAlertPush(context, block, state.caregivers)
+                                    val finalBody = if (card.includeMeasurements && bpSummary.isNotBlank()) "${card.messageText} [Показатели: $bpSummary]" else card.messageText
+                                    AlertNotifier.showHighAlertPush(context, SummaryBlock("voice_$now", RiskLevel.ATTENTION, finalBody, now), state.caregivers)
                                     logNotes.add("Сообщили близким: $finalBody")
                                 }
                             }
@@ -112,19 +137,15 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                     sosEnabled = sosVisible
                 ) {
                     val now = System.currentTimeMillis()
-                    val b = SummaryBlock("sos_$now", RiskLevel.URGENT, "🆘 Нажата кнопка ПОМОЩЬ (SOS) в «Оберег: Здоровье».", now)
+                    val iceSuffix = if (HealthProfile.ALLERGY_ANAPHYLAXIS in activeProfiles && context.getSharedPreferences("obereg_ice_card", Context.MODE_PRIVATE).getString("ice_json", "").orEmpty().isNotBlank()) " Карта аллергенов ICE приложена." else ""
+                    val b = SummaryBlock("sos_$now", RiskLevel.URGENT, "🆘 Нажата кнопка ПОМОЩЬ (SOS) в «Оберег: Здоровье».$iceSuffix", now)
                     val acts = AlertNotifier.showHighAlertPush(context, b, state.caregivers)
                     alertTitle = "🆘 СООБЩЕНИЕ БЛИЗКИМ ОТПРАВЛЕНО"
                     alertMsg = b.text + if (acts.isNotEmpty()) "\n\n" + acts.joinToString("\n") else ""
                     state = state.copy(events = state.events + SessionRecord("sos_$now", "SOS", now, 0, RiskLevel.URGENT, listOf("manual_sos"), listOf("SOS"), acts)).also { store.saveState(it) }
                 }
                 alertMsg?.let { msg ->
-                    AlertDialog(
-                        onDismissRequest = { alertMsg = null },
-                        title = { Text(alertTitle, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB71C1C)) },
-                        text = { Text(msg, fontSize = 18.sp) },
-                        confirmButton = { TextButton(onClick = { alertMsg = null }) { Text("Понятно", fontSize = 20.sp) } }
-                    )
+                    AlertDialog(onDismissRequest = { alertMsg = null }, title = { Text(alertTitle, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB71C1C)) }, text = { Text(msg, fontSize = 18.sp) }, confirmButton = { TextButton(onClick = { alertMsg = null }) { Text("Понятно", fontSize = 20.sp) } })
                 }
             }
             "med_diary" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { MedicalDiaryScreen { screen = "main" } }
