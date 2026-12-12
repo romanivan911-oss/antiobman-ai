@@ -60,7 +60,8 @@ object HealthAiSummarizer {
         val th = UserThreshold(Biomarker.BLOOD_PRESSURE, maxAllowed = sysThreshold, maxSecondary = diaThreshold, labelRu = "${sysThreshold.toInt()}/${diaThreshold.toInt()}")
         val facts = FactsBuilder.build(measurements, Biomarker.BLOOD_PRESSURE, "АД", th)
         val safeSummary = SummaryGuard.sanitize(facts.toTemplateText(), facts)
-        val bullets = mutableListOf(safeSummary)
+        val splitLine = HypertensionSplitCalculator.calculate(measurements, th).toDoctorSummaryLine()
+        val bullets = mutableListOf(safeSummary, splitLine)
         val recentEvents = events.count { it.startedAt >= cutoff }
         if (recentEvents > 0) {
             bullets.add("Записано событий в журнале за период: $recentEvents.")

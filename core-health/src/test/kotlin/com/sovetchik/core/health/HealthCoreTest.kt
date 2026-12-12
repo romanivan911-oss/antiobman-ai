@@ -90,4 +90,25 @@ class HealthCoreTest {
         assertTrue(payload.contains("Арахис, укусы ос"))
         assertTrue(payload.contains("эпинефрин"))
     }
+
+    @Test
+    fun morningEveningBpStatsAndPulseThresholdWork() {
+        val list = listOf(
+            Measurement("m1", Biomarker.BLOOD_PRESSURE, 130.0, 80.0, recordedAtMs = 1000L, isEvening = false),
+            Measurement("m2", Biomarker.BLOOD_PRESSURE, 134.0, 84.0, recordedAtMs = 2000L, isEvening = false),
+            Measurement("e1", Biomarker.BLOOD_PRESSURE, 150.0, 95.0, recordedAtMs = 3000L, isEvening = true)
+        )
+        val stats = HypertensionSplitCalculator.calculate(list, th140)
+        assertEquals(2, stats.morningCount)
+        assertEquals(132, stats.morningAvgSys)
+        assertEquals(82, stats.morningAvgDia)
+        assertEquals(1, stats.eveningCount)
+        assertEquals(150, stats.eveningAvgSys)
+        assertEquals(95, stats.eveningAvgDia)
+        assertEquals(1, stats.outOfThresholdCount)
+        assertTrue(stats.toDoctorSummaryLine().contains("утро: 132/82"))
+        assertTrue(stats.toDoctorSummaryLine().contains("вечер: 150/95"))
+        assertTrue(HypertensionSplitCalculator.isPulseOutOfRange(112))
+        assertFalse(HypertensionSplitCalculator.isPulseOutOfRange(72))
+    }
 }

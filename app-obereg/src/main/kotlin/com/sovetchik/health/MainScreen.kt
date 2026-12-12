@@ -23,6 +23,7 @@ import com.sovetchik.core.health.*
 import com.sovetchik.core.store.HealthProfileStore
 import com.sovetchik.platform.VoiceNoteHelper
 import com.sovetchik.screen.BreathingTimerCard
+import com.sovetchik.screen.HypertensionSplitCard
 import com.sovetchik.screen.IceCardStore
 import com.sovetchik.screen.VoiceCardsPanel
 import kotlinx.coroutines.delay
@@ -41,6 +42,7 @@ fun MainScreen(
     onMedications: () -> Unit = {},
     onIceCard: () -> Unit = {},
     onQuickRecord: (Biomarker, Double, String) -> Unit = { _, _, _ -> },
+    onRecordSplitBp: (Int, Int, Int, Boolean) -> Unit = { _, _, _, _ -> },
     onCommitVoiceCards: (List<DraftCard>) -> Unit = {},
     onVoiceCodeWordSos: (String) -> Unit = {},
     sosEnabled: Boolean = true,

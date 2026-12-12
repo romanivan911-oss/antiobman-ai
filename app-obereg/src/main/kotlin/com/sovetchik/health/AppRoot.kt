@@ -103,6 +103,20 @@ fun AppRoot(store: CommonStoreAdapter, context: Context, initialSharedText: Stri
                         alertTitle = "Записано"
                         alertMsg = label
                     },
+                    onRecordSplitBp = { sys, dia, pulse, isEvening ->
+                        val now = System.currentTimeMillis()
+                        val slot = if (isEvening) "Вечер" else "Утро"
+                        MedicalDiaryStore.addEntry(context, HealthEntry(UUID.randomUUID().toString(), now, sys, dia, pulse, "$slot (Гипертония)"))
+                        val bpCheck = RuleEngine.check(Measurement("bp_$now", Biomarker.BLOOD_PRESSURE, sys.toDouble(), dia.toDouble(), recordedAtMs = now, isEvening = isEvening), UserThreshold(Biomarker.BLOOD_PRESSURE, maxAllowed = 140.0, maxSecondary = 90.0, labelRu = "140/90"))
+                        val pulseOut = HypertensionSplitCalculator.isPulseOutOfRange(pulse)
+                        if (pulseOut && HealthProfileCatalog.canSendAutoAlert(activeProfiles, CaregiverAlertType.PULSE_OUT_OF_THRESHOLD)) {
+                            AlertNotifier.showHighAlertPush(context, SummaryBlock("pulse_$now", RiskLevel.URGENT, "Пульс в покое вышел за порог: $pulse уд/мин ($slot).", now), state.caregivers)
+                        }
+                        val noteLine = "$slot: АД $sys/$dia, пульс $pulse" + (if (bpCheck.exceeded) " — ${bpCheck.messageRu}" else "") + (if (pulseOut) " — пульс вне порога (50–100)" else "")
+                        state = state.copy(events = state.events + SessionRecord("bp_$now", "АД ($slot)", now, 0, if (bpCheck.exceeded || pulseOut) RiskLevel.URGENT else RiskLevel.CALM, listOf("hypertension_split"), listOf(noteLine))).also { store.saveState(it) }
+                        alertTitle = "Записано ($slot)"
+                        alertMsg = noteLine
+                    },
                     onCommitVoiceCards = { confirmedCards ->
                         val now = System.currentTimeMillis()
                         val logNotes = mutableListOf<String>()
