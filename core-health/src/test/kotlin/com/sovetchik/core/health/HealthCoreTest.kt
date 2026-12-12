@@ -51,4 +51,21 @@ class HealthCoreTest {
         val safe = SummaryGuard.sanitize(hallucinated, facts)
         assertEquals(facts.toTemplateText(), safe)
     }
+
+    @Test
+    fun seniorCheckInAndBatteryRulesWork() {
+        val senior = setOf(HealthProfile.SENIOR)
+        val quiet = setOf(HealthProfile.WOMENS_HEALTH)
+
+        // 1. В 09:00 показывает утренний вопрос
+        assertEquals(SeniorTriggerAction.SHOW_MORNING_PROMPT, SeniorCheckInPolicy.evaluateCheckIn(senior, SeniorMonitorState(), 1000L, 9, "2026-12-13"))
+        // 2. Через 20 минут без ответа отправляет близким
+        val prompted = SeniorMonitorState(morningPromptSentAtMs = 1000L)
+        assertEquals(SeniorTriggerAction.ALERT_CAREGIVERS_MISSED_CHECKIN, SeniorCheckInPolicy.evaluateCheckIn(senior, prompted, 1000L + 20 * 60 * 1000L, 9, "2026-12-13"))
+        // 3. Батарея 14% без зарядки -> тревога близким 1 раз за цикл
+        assertEquals(SeniorTriggerAction.ALERT_CAREGIVERS_LOW_BATTERY, SeniorCheckInPolicy.evaluateBattery(senior, SeniorMonitorState(), 14, false))
+        assertEquals(SeniorTriggerAction.NONE, SeniorCheckInPolicy.evaluateBattery(senior, SeniorMonitorState(lowBatteryAlertedInCycle = true), 12, false))
+        // 4. Для профиля Женское здоровье — не срабатывает
+        assertEquals(SeniorTriggerAction.NONE, SeniorCheckInPolicy.evaluateBattery(quiet, SeniorMonitorState(), 10, false))
+    }
 }
