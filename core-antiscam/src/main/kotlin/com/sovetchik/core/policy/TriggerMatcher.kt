@@ -59,6 +59,26 @@ fun match(categories: List<Category>, window: List<String>, atMs: Long): List<Tr
             }
         }
 
+        // Прямое срабатывание hard_codes на любое упоминание код/кот/cv/смс/пин (включая «назови код», «cv код»)
+        if (cat.id == "hard_codes" && disabledSet.isEmpty() && hits.none { it.categoryId == "hard_codes" }) {
+            val directHit = window.any { w ->
+                w == "cv" || w == "свв" || w == "смс" || w == "sms" ||
+                    w.startsWith("код") || w.startsWith("кот") ||
+                    w.startsWith("пин") || w.startsWith("сиви") || w.startsWith("парол")
+            }
+            if (directHit) {
+                hits.add(
+                    TriggerHit(
+                        triggerId = "hard_codes:direct_code_token",
+                        categoryId = "hard_codes",
+                        phrase = "код / CVV / СМС",
+                        kind = TriggerKind.HARD,
+                        atMs = atMs
+                    )
+                )
+            }
+        }
+
         // Умная проверка пары слов в окне для hard_codes («код/кот/пароль/цифры» + «смс/сообщение» в любом порядке)
         if (cat.id == "hard_codes" && disabledSet.isEmpty() && hits.none { it.categoryId == "hard_codes" }) {
             val hasCodeWord = window.any { it in setOf("код", "кот", "пароль", "цифры") } || listOf("код", "кот", "парол", "цифр").any { it in rawWindow }
