@@ -175,7 +175,7 @@ class AnalysisPipeline(
         }
         val isPause = pcm.isEmpty() || !com.sovetchik.platform.Vad.isSpeech(pcm)
         if (isPause && appContext != null && !updatedCtx.isContact && updatedCtx.durationSec > 60 && merged.any { it.categoryId == "money" || it.categoryId == "credit" }) {
-            if (VoiceGuard.maybeSpeak(appContext, isInCall = true)) {
+            if (false) {
                 val act = "Озвучено голосовое предупреждение"
                 if (act !in sessionActions) sessionActions.add(act)
             }
