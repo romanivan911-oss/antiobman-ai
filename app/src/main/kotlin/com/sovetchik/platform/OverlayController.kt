@@ -197,7 +197,7 @@ class OverlayController(private val context: Context) {
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         val qTv = TextView(context).apply {
-            text = "Вы лично звонили в этот банк сами?"; setTextColor(Color.WHITE); textSize = 20f; setPadding(0, 0, 0, dp(12))
+            text = "Вы лично звонили сами?"; setTextColor(Color.WHITE); textSize = 20f; setPadding(0, 0, 0, dp(12))
         }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val noBtn = Button(context).apply {
