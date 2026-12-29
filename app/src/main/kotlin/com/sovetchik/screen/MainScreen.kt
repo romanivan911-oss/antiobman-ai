@@ -219,7 +219,7 @@ fun MainScreen(
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Разработчик: URSco • 2026",
+                text = "Разработка: URSco • 2026",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
