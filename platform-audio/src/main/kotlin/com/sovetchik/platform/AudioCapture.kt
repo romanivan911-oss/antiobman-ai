@@ -5,10 +5,14 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AutomaticGainControl
+import android.os.Build
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
-class AudioCapture {
+class AudioCapture(private val profile: Profile = Profile.CALL) {
+    enum class Profile { CALL, NEARBY }
+
+    fun vadThresholdDb(): Double = if (profile == Profile.NEARBY) -50.0 else -42.0
     private val sampleRate = 16000
     private val buffer = ConcurrentLinkedQueue<Short>()
     private val running = AtomicBoolean(false)
@@ -23,12 +27,29 @@ class AudioCapture {
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(3200)
 
-        val sources = intArrayOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MediaRecorder.AudioSource.CAMCORDER,
-            MediaRecorder.AudioSource.MIC
-        )
+        val sources = if (profile == Profile.NEARBY) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                intArrayOf(
+                    MediaRecorder.AudioSource.UNPROCESSED,
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.CAMCORDER,
+                    MediaRecorder.AudioSource.MIC
+                )
+            } else {
+                intArrayOf(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.CAMCORDER,
+                    MediaRecorder.AudioSource.MIC
+                )
+            }
+        } else {
+            intArrayOf(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.CAMCORDER,
+                MediaRecorder.AudioSource.MIC
+            )
+        }
 
         var recorder: AudioRecord? = null
         for (src in sources) {
@@ -61,9 +82,10 @@ class AudioCapture {
                 while (running.get()) {
                     val read = activeRecorder.read(chunk, 0, chunk.size)
                     if (read > 0) {
+                        val gain = if (profile == Profile.NEARBY) 2 else 1
                         for (i in 0 until read) {
-                            val boosted = (chunk[i].toInt() * 3).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                            buffer.add(boosted)
+                            val s = (chunk[i].toInt() * gain).coerceIn(-32768, 32767).toShort()
+                            buffer.add(s)
                         }
                         while (buffer.size > sampleRate * 10) buffer.poll()
                     }

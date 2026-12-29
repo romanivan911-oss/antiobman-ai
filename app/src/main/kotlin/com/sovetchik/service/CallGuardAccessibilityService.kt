@@ -14,7 +14,7 @@ class CallGuardAccessibilityService : AccessibilityService() {
         if (pkg.isEmpty()) return
 
         if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            BankGuard.onAppOpened(applicationContext, pkg)
+            BankGuard.onWindowChanged(applicationContext, pkg)
             if (pkg.contains("packageinstaller", ignoreCase = true)) {
                 LinkAndApkGuard.onPackageInstallerOpened(applicationContext)
             }

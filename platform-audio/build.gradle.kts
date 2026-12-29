@@ -9,6 +9,15 @@ android {
     defaultConfig {
         minSdk = 26
         consumerProguardFiles("consumer-rules.pro")
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,7 +29,6 @@ android {
 }
 dependencies {
     api(project(":platform-core"))
-    api("com.alphacephei:vosk-android:0.3.47")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 kotlin {

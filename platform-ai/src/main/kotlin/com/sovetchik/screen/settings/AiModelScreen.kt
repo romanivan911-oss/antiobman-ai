@@ -74,8 +74,15 @@ object AiModelPrefs {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("backend", "GPU") ?: "GPU"
     fun setBackend(ctx: Context, b: String) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("backend", b).apply()
-    fun getAsrEngine(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("asr_engine", "SYSTEM") ?: "SYSTEM"
+    fun getAsrEngine(ctx: Context): String {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = sp.getString("asr_engine", "WHISPER") ?: "WHISPER"
+        if (raw == "VOSK") {
+            sp.edit().putString("asr_engine", "WHISPER").apply()
+            return "WHISPER"
+        }
+        return raw
+    }
     fun setAsrEngine(ctx: Context, e: String) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("asr_engine", e).apply()
 }
@@ -188,7 +195,7 @@ fun AiModelScreen(onBack: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             listOf(
                 "SYSTEM" to "1. Системный ИИ Android (точная речь)",
-                "VOSK" to "2. Офлайн Vosk (полностью без Google)",
+                "WHISPER" to "2. Офлайн Whisper (полностью без Google)",
                 "GEMMA4_AUDIO" to "3. Gemma 4 E4B (усиленный ИИ-анализ речи)"
             ).forEach { (code, label) ->
                 FilterChip(

@@ -12,7 +12,7 @@ data class VoiceNoteParsed(val sys: Int?, val dia: Int?, val pulse: Int?, val no
 object VoiceNoteHelper {
     suspend fun recordAndParse(context: Context): Result<VoiceNoteParsed> = withContext(Dispatchers.IO) {
         try {
-            val vosk = VoskAsr(context)
+            val vosk = WhisperAsr(context)
             val capture = AudioCapture()
             var transcript = ""
             if (!vosk.start { partial -> if (partial.isNotBlank()) transcript = partial } || !capture.start()) {

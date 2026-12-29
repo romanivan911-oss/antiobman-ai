@@ -285,3 +285,42 @@ data class ShareGrant(
 )
 ```
 Экран **«Что видит родитель»** строится программно из списка `ShareGrant`, поэтому интерфейс и реальная отправка данных гарантированно совпадают.
+
+## 23.12.2026 — Перевод ASR с Vosk на whisper.cpp (Шаги 1–9)
+- Удалён Vosk и 89 МБ ассетов; подключён JNI whisper.cpp (`libwhisper.so`, arm64-v8a).
+- Скачивание моделей Whisper выполняется напрямую по HTTPS только из репозитория `URSco/obereg-gemma4` (с резервным зеркалом `hf-mirror.com`), без SAF/OpenDocument.
+- Важно: RU-сборка использует только модели из `URSco/obereg-gemma4`; EN-продукт (TREZER EN) использует отдельный репозиторий `URSco/trezer-en-whisper` (`.en`-модели), их не путать.
+
+## 22.12.2026 — Голосовая калибровка словаря Whisper (188 эталонных фраз)
+- Оптимизирован CMake (`-O3 -march=armv8.2-a+fp16+dotprod`, `single_segment=true`, `threads=4`, `flash_attn=true`): время инференса снижено с 19 с до ~0.6 с на Snapdragon.
+- Проведена живая диктовочная сессия по всем 9 категориям; 70+ фонетических вариантов распознавания Whisper добавлены в `BuiltInCategories.kt` и `TriggerMatcher.kt` (включая латинское `sms` и слитные написания), добавлено автообновление `proposedTriggers` в `StoreAdapter`.
+
+## 23.12.2026 — Шаг 12: Защита от человеческого фактора (12.1–12.5)
+- Реализованы: Post-Call Shield (15 мин для HIGH / 5 мин для SUSPICIOUS, таймер 15 с + кнопка «Позвонить близкому»), категории `isolation` и `urgency` + комбо-правила в `RiskScorer`, тихий СМС-маяк `SilentBeacon` без слова «мошенник», анти-рефлекс (удержание 2 с + вопрос-якорь + `dismissCount` и пуш на 2-м закрытии) и голосовой подсказчик `VoiceGuard` (TTS в паузах VAD и при открытии банка).
+
+---
+
+## 6. Шаг 13 — «Щит рядом» (ветка `feature/shield-ryadom`, 23.12.2026)
+
+### Что реализовано
+1. **Единый запуск и `PipelineState` (`AnalysisService.kt`, `AppRoot.kt`):**
+   - Убран локальный `AnalysisPipeline` из Compose; запуски идут через `AnalysisService.startManual(ctx)` / `AnalysisService.stop(ctx)`, состояние и живой текст транскрипта синхронизируются через `PipelineState`.
+2. **Ручной режим «🛡️ Слушать рядом» (`MainScreen.kt`, `AnalysisPipeline.kt`, `ic_shield.xml`):**
+   - Кнопка «Проверить сейчас вручную» заменена на **«🛡️ Слушать рядом»** (доступна всегда без активного звонка). При `manual = true` не включается громкая связь смартфона и не вызывается `answerCallFn()`.
+3. **Авто-стоп по тишине 120 с (`ManualPolicy.kt`, `Constants.kt`, `AnalysisPipeline.kt`, `AnalysisService.kt`):**
+   - Чистая функция `shouldAutoStopManual` (`MANUAL_IDLE_STOP_MS = 120_000L`); при 2 минутах без реплик и новых хитов сессия закрывается с вибросигналом 200 мс и уведомлением «Анализ остановлен: тишина».
+4. **Категория `doorstep` — «Визитёр у двери» (`BuiltInCategories.kt`):**
+   - Добавлена категория `doorstep` (`weight = 30`, `isHard = false`, 21 триггер); пересекающиеся фразы (`проверка счётчиков`, `замена счётчиков`, `проверка окон`, `чистка вентиляции`, `чисковентиляция`) перенесены из `sales` без дублирования словарей.
+5. **Баннер визитёра и `WAKE_LOCK` (`OverlayController.kt`, `ScreenWake.kt`, `AndroidManifest.xml`):**
+   - Добавлен оранжевый баннер `showDoorstepBanner` (`#E65100`, 22 sp, 45 с) и пробуждение экрана `ScreenWake.wakeForAlert` (`WAKE_LOCK`, 10 с).
+6. **SOS: сброс вызова + автодозвон доверенных лиц (`SosPlan.kt`, `SosCaller.kt`, `AppRoot.kt`):**
+   - Чистая функция `sosCallPlan` (`[0, 0, 1, 2]`, таймаут попытки `25_000L` мс). При SOS: сброс активного вызова (`HangupController.hangUp`), обзвон по очереди с баннером «Звоним близкому: <имя>», остановка при ответе (`CallLog.Calls.DURATION > 0`) с баннером «Позвонить <имя второго>»; если никто не ответил — пуш и СМС всем. При 0 доверенных лиц — открытие экрана добавления без звонков и пушей.
+7. **Жёлтый баннер «нет доверенного лица» (`MainScreen.kt`, `AppRoot.kt`):**
+   - Кликабельная карточка `#FFF8E1` / `#8D6E00` при `caregiversCount == 0` с переходом на добавление доверенного лица.
+8. **Профиль звука `AudioCapture.Profile.NEARBY` (`AudioCapture.kt`, `AnalysisService.kt`):**
+   - Приоритет `UNPROCESSED → VOICE_RECOGNITION → CAMCORDER → MIC`, усиление `×2` и порог VAD `-50.0 дБ` для ручного режима «Слушать рядом».
+9. **Виджет `2×2` (`ShieldWidgetProvider.kt`, `shield_widget_info.xml`, `widget_shield.xml`, `MainActivity.kt`):**
+   - Виджет рабочего стола с кнопкой «Слушать рядом» (`EXTRA_START_MANUAL = true`).
+10. **Документация, разрешения и терминология (`README.md`, `HelpScreen.kt`, `PermissionsScreen.kt`, `SettingsHome.kt`, `RedCard.kt`):**
+    - Полная таблица разрешений (включая `CALL_PHONE`, `WAKE_LOCK` и особые доступы), инструкция по «Слушать рядом» и унификация термина «доверенное лицо».
+11. **Тесты:** добавлены `ManualAutoStopTest`, `DoorstepTriggersTest`, `SosPlanTest`, актуализированы `CaregiverLimitTest`, `OfflineSummaryTest`, `SummaryTest`.

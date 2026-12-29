@@ -14,4 +14,6 @@ object Constants {
     const val OVERLAY_COLLAPSE_MS = 60000L
     const val SUMMARY_DEDUPE_MS = 120000L
     const val TICK_MS = 500L
+    const val MANUAL_IDLE_STOP_MS = 120_000L
+    const val SOS_ATTEMPT_TIMEOUT_MS = 25_000L
 }

@@ -27,7 +27,7 @@ object VoiceNoteHelper {
         if (!capture.start()) {
             return@withContext Result.failure(IllegalStateException("Микрофон занят"))
         }
-        val asr = VoskAsr(context)
+        val asr = WhisperAsr(context)
         var lastText = ""
         val ok = try {
             asr.start { t -> if (t.isNotBlank()) lastText = t }

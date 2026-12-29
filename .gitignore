@@ -9,3 +9,6 @@ local.properties
 *.apk
 .idea/
 *.keystore
+.cxx/
+*.apk
+*.aab

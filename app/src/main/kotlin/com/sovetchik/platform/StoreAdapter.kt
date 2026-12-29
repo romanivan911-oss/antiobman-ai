@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.sovetchik.core.*
+import com.sovetchik.core.policy.builtInCategories
 import com.sovetchik.core.store.*
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -26,11 +27,19 @@ class StoreAdapter(ctx: Context) : StorePort {
         ctx.getSharedPreferences("sovetchik_store_fallback", Context.MODE_PRIVATE)
     }
 
-    override fun getAppState(): AppState = try {
-        prefs.getString("app_state", null)?.let { json.decodeFromString(AppState.serializer(), it) }
-            ?: emptyState(Identity.installId(prefs))
-    } catch (_: Throwable) {
-        emptyState(Identity.installId(prefs))
+    override fun getAppState(): AppState {
+        val raw = try {
+            prefs.getString("app_state", null)?.let { json.decodeFromString(AppState.serializer(), it) }
+                ?: emptyState(Identity.installId(prefs))
+        } catch (_: Throwable) {
+            emptyState(Identity.installId(prefs))
+        }
+        val builtInMap = builtInCategories().associateBy { it.id }
+        val mergedCats = raw.categories.map { c ->
+            val fresh = builtInMap[c.id] ?: return@map c
+            c.copy(proposedTriggers = (c.proposedTriggers + fresh.proposedTriggers).distinct())
+        }
+        return raw.copy(categories = mergedCats)
     }
 
     override fun saveAppState(state: AppState) {

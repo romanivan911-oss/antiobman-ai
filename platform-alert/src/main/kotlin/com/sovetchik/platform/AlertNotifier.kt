@@ -93,7 +93,7 @@ object AlertNotifier {
         return logActions
     }
 
-    private fun sendAutoSmsToCaregivers(context: Context, text: String, caregivers: List<Caregiver>): List<String> {
+    fun sendAutoSmsToCaregivers(context: Context, text: String, caregivers: List<Caregiver>): List<String> {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             return emptyList()
         }
