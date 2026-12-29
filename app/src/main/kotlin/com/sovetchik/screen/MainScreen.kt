@@ -71,7 +71,7 @@ fun MainScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.weight(1f))
-            Text("URSco Антимошенник", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Text("АнтиОбман ИИ", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
                 text = when {
@@ -211,7 +211,13 @@ fun MainScreen(
             ) { Text("Журнал", fontSize = 19.sp) }
 
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Разработчик: URSco • 2026",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+            )
+            Spacer(Modifier.height(10.dp))
         }
     }
 }

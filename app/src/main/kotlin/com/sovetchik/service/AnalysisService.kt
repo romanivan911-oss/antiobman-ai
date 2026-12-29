@@ -59,7 +59,7 @@ class AnalysisService : Service() {
             }
             nm.createNotificationChannel(channel)
         }
-        val title = if (isManual) "URSco Антимошенник: слушаю рядом" else "URSco Антимошенник защищает разговор"
+        val title = if (isManual) "АнтиОбман ИИ: слушаю рядом" else "АнтиОбман ИИ защищает разговор"
         val body = if (isManual) "Анализ идёт, запись не ведётся" else "Включите динамик во время разговора с незнакомцем"
         val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, ch)
@@ -143,7 +143,7 @@ class AnalysisService : Service() {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(this, "sovetchik_guard_silent")
-                    .setContentTitle("URSco Антимошенник: анализ остановлен")
+                    .setContentTitle("АнтиОбман ИИ: анализ остановлен")
                     .setContentText("Анализ остановлен: тишина")
                     .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                     .build()

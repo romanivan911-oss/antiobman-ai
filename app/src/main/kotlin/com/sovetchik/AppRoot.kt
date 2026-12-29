@@ -124,7 +124,7 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                             } else {
                                 val now = System.currentTimeMillis()
                                 val num = CallRegistry.current()?.number ?: "Кнопка SOS"
-                                val sosBlock = SummaryBlock("sos_$now", RiskLevel.HIGH, "🆘 СРОЧНАЯ ПОМОЩЬ! Нажата кнопка SOS в приложении «URSco Антимошенник». Номер: $num", now)
+                                val sosBlock = SummaryBlock("sos_$now", RiskLevel.HIGH, "🆘 СРОЧНАЯ ПОМОЩЬ! Нажата кнопка SOS в приложении «АнтиОбман ИИ». Номер: $num", now)
                                 alertTitle = "🆘 ВЫЗОВ БЛИЗКИХ (SOS)"
                                 alertMsg = "Сбрасываем вызов и звоним: ${activeCgs.joinToString(", ") { it.name }}..."
                                 SosCaller.startSosSequence(context, state.caregivers, sosBlock) { resText, acts ->
