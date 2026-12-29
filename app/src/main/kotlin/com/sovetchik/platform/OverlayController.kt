@@ -220,9 +220,10 @@ class OverlayController(private val context: Context) {
             }
         }
         yesBtn.setOnClickListener {
+            listeningStarted = false
             hide()
             onRedCardDismissed?.invoke()
-            mainHandler.postDelayed({ if (listeningStarted) showRedCard(alertText) }, 30_000L)
+            runCatching { com.sovetchik.service.AnalysisService.stop(context) }
         }
         row.addView(noBtn); row.addView(yesBtn); box.addView(qTv); box.addView(row)
         val params = WindowManager.LayoutParams(
