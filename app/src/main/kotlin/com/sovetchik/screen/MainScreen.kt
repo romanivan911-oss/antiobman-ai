@@ -90,8 +90,26 @@ fun MainScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Выделенная зона под оверлей красного баннера тревоги (чтобы не перекрывал кнопки)
-            Spacer(Modifier.height(124.dp))
+            if (caregiversCount == 0) {
+                Spacer(Modifier.height(10.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onAddCaregiver() }
+                ) {
+                    Text(
+                        text = "⚠️ Не выбрано ни одного доверенного лица. Нажмите, чтобы добавить.",
+                        color = Color(0xFF8D6E00),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(48.dp))
 
             if (sosEnabled) {
                 Box(
@@ -193,24 +211,7 @@ fun MainScreen(
                 shape = RoundedCornerShape(16.dp)
             ) { Text("Журнал", fontSize = 19.sp) }
 
-            if (caregiversCount == 0) {
-                Spacer(Modifier.height(12.dp))
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onAddCaregiver() }
-                ) {
-                    Text(
-                        text = "⚠️ Не выбрано ни одного доверенного лица. Нажмите, чтобы добавить.",
-                        color = Color(0xFF8D6E00),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
+
             Spacer(Modifier.height(16.dp))
         }
     }
