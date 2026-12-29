@@ -1,13 +1,15 @@
 package com.sovetchik.screen
 
-
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,7 +29,7 @@ import kotlinx.coroutines.delay
 fun MainScreen(
     caregiversCount: Int = 0,
     maxCaregivers: Int = 3,
-    isInCall: Boolean = true,
+    canListen: Boolean = true,
     isListening: Boolean = false,
     onListen: () -> Unit = {},
     onSettings: () -> Unit = {},
@@ -35,7 +37,8 @@ fun MainScreen(
     onMedDiary: () -> Unit = {},
     onScamCheck: () -> Unit = {},
     sosEnabled: Boolean = true,
-    onSos: () -> Unit = {}
+    onSos: () -> Unit = {},
+    onAddCaregiver: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     var holding by remember { mutableStateOf(false) }
@@ -64,36 +67,38 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(16.dp))
-            Text("Оберег • Антимошенник", fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
+            Text("URSco Антимошенник", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = when {
-                    isListening -> "Слушаю разговор"
-                    isInCall -> "Автозащита включена"
+                    isListening -> "Слушаю рядом..."
+                    canListen -> "Автозащита включена"
                     else -> "Ожидаю звонок"
                 },
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = "Опекуны: $caregiversCount из $maxCaregivers",
-                fontSize = 18.sp,
+                text = "Доверенные лица: $caregiversCount из $maxCaregivers",
+                fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(Modifier.weight(1f))
+            // Выделенная зона под оверлей красного баннера тревоги (чтобы не перекрывал кнопки)
+            Spacer(Modifier.height(124.dp))
 
             if (sosEnabled) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(78.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFFC62828))
                         .pointerInput(Unit) {
                             detectTapGestures(
@@ -116,7 +121,7 @@ fun MainScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = if (holding) "Удерживайте..." else "🆘 ПОМОЩЬ (SOS)",
-                            fontSize = 23.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
@@ -127,61 +132,86 @@ fun MainScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
             Button(
                 onClick = onListen,
-                enabled = isInCall,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp),
-                shape = RoundedCornerShape(20.dp)
+                enabled = canListen,
+                modifier = Modifier.fillMaxWidth().height(76.dp),
+                shape = RoundedCornerShape(18.dp)
             ) {
+                androidx.compose.foundation.Canvas(modifier = Modifier.size(24.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w * 0.5f, h * 0.04f)
+                        lineTo(w * 0.12f, h * 0.21f)
+                        lineTo(w * 0.12f, h * 0.46f)
+                        cubicTo(w * 0.12f, h * 0.69f, w * 0.28f, h * 0.90f, w * 0.5f, h * 0.96f)
+                        cubicTo(w * 0.72f, h * 0.90f, w * 0.88f, h * 0.69f, w * 0.88f, h * 0.46f)
+                        lineTo(w * 0.88f, h * 0.21f)
+                        close()
+                    }
+                    drawPath(path = path, color = Color.White)
+                }
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = if (isListening) "Остановить проверку" else "Проверить сейчас вручную",
-                    fontSize = 23.sp,
+                    text = if (isListening) "Остановить" else "Слушать рядом",
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
-                text = if (isInCall) "При звонке защита включится сама. Нажмите «Динамик» во время разговора."
-                else "Кнопка станет активной, когда пойдёт звонок",
-                fontSize = 16.sp,
+                text = "Для стационарного телефона на громкой или разговора у двери. Запись не ведётся.",
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(14.dp))
             OutlinedButton(
                 onClick = onSettings,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text("Настройки", fontSize = 20.sp) }
+            ) { Text("Настройки", fontSize = 19.sp) }
 
-            if (false) {
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onMedDiary,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) { Text("❤️ Дневник давления", fontSize = 20.sp) }
-            } else {
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onScamCheck,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) { Text("🔍 Проверить сообщение", fontSize = 20.sp) }
-            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onScamCheck,
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("🔍 Проверить сообщение", fontSize = 19.sp) }
 
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = onLog,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text("Журнал", fontSize = 20.sp) }
-            Spacer(Modifier.height(20.dp))
+            ) { Text("Журнал", fontSize = 19.sp) }
+
+            if (caregiversCount == 0) {
+                Spacer(Modifier.height(12.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onAddCaregiver() }
+                ) {
+                    Text(
+                        text = "⚠️ Не выбрано ни одного доверенного лица. Нажмите, чтобы добавить.",
+                        color = Color(0xFF8D6E00),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
