@@ -89,32 +89,38 @@ fun MainScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            Spacer(Modifier.weight(1f))
+
             if (caregiversCount == 0) {
-                Spacer(Modifier.height(10.dp))
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(76.dp)
                         .clickable { onAddCaregiver() }
                 ) {
-                    Text(
-                        text = "⚠️ Не выбрано ни одного доверенного лица. Нажмите, чтобы добавить.",
-                        color = Color(0xFF8D6E00),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "⚠️ Не выбрано ни одного доверенного лица. Нажмите, чтобы добавить.",
+                            color = Color(0xFF8D6E00),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
             }
-
-            Spacer(Modifier.height(48.dp))
 
             if (sosEnabled) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(74.dp)
+                        .height(76.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFFC62828))
                         .pointerInput(Unit) {
