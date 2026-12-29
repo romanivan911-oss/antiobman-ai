@@ -370,7 +370,7 @@ fun builtInCategories(): List<Category> = listOf(
         userTriggers = emptyList(),
         disabledTriggers = emptyList(),
         enabled = true,
-        weight = 40,
+        weight = 70,
         isHard = false
     ),
     Category(

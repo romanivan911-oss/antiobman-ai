@@ -2,11 +2,23 @@ package com.sovetchik.core.policy
 
 import com.sovetchik.core.*
 
+private val SINGLE_WORD_ANCHORS = setOf(
+    "инвестиц", "портфел", "брокер", "криптовалют", "арбитраж", "дивиденд",
+    "энидеск", "тимвьювер", "растдеск", "teamviewer", "anydesk",
+    "росфинмониторинг", "прокуратур", "следовател", "оперуполномочен",
+    "микрозайм", "коллектор", "рефинансирован", "самозапрет", "банкротств",
+    "обнал", "дроп", "переадресац", "деактивац",
+    "сививи", "cvv", "пинкод", "пенькод", "пилкод", "пиркод", "бинкот", "биркод",
+    "реанимац", "вентиляц", "извещател", "неразглашен", "конфиденциальн",
+    "госуслуг", "телеграм", "telegram", "маркетплейс", "marketplace"
+)
+
 fun match(categories: List<Category>, window: List<String>, atMs: Long): List<TriggerHit> {
     if (window.isEmpty()) return emptyList()
     val stemmedWords = window.map { stemRu(it) }
     val stemmedWindow = stemmedWords.joinToString(" ")
     val rawWindow = window.joinToString(" ")
+    val compactWindow = window.joinToString("")
     val hits = mutableListOf<TriggerHit>()
 
     for (cat in categories) {
@@ -18,8 +30,21 @@ fun match(categories: List<Category>, window: List<String>, atMs: Long): List<Tr
 
         for (phrase in activePhrases) {
             val normPhrase = normalize(phrase)
-            val stemPhrase = tokens(phrase).map { stemRu(it) }.joinToString(" ")
-            if (normPhrase in rawWindow || (stemPhrase.isNotEmpty() && stemPhrase in stemmedWindow)) {
+            val phraseStems = tokens(phrase).map { stemRu(it) }
+            val stemPhrase = phraseStems.joinToString(" ")
+            val compactPhrase = normPhrase.replace(" ", "")
+
+            val fullMatch = normPhrase in rawWindow ||
+                (compactPhrase.length >= 6 && compactPhrase in compactWindow) ||
+                (stemPhrase.isNotEmpty() && stemPhrase in stemmedWindow)
+
+            val anchorMatch = phraseStems.any { ps ->
+                ps.length >= 3 &&
+                    SINGLE_WORD_ANCHORS.any { anchor -> ps.startsWith(anchor) } &&
+                    stemmedWords.any { sw -> sw.startsWith(ps) || ps.startsWith(sw) && sw.length >= 4 }
+            }
+
+            if (fullMatch || anchorMatch) {
                 hits.add(
                     TriggerHit(
                         triggerId = "${cat.id}:$normPhrase",
@@ -34,8 +59,8 @@ fun match(categories: List<Category>, window: List<String>, atMs: Long): List<Tr
 
         // Умная проверка пары слов в окне для hard_codes («код/кот/пароль/цифры» + «смс/сообщение» в любом порядке)
         if (cat.id == "hard_codes" && disabledSet.isEmpty() && hits.none { it.categoryId == "hard_codes" }) {
-            val hasCodeWord = window.any { it in setOf("код", "кот", "пароль", "цифры") }
-            val hasSmsWord = window.any { it in setOf("смс", "сообщение", "сообщения", "эсэмэс") }
+            val hasCodeWord = window.any { it in setOf("код", "кот", "пароль", "цифры") } || listOf("код", "кот", "парол", "цифр").any { it in rawWindow }
+            val hasSmsWord = window.any { it in setOf("смс", "сообщение", "сообщения", "эсэмэс") } || listOf("смс", "sms", "сообщен", "эсэмэс", "семис", "самес", "осмоск").any { it in rawWindow }
             if (hasCodeWord && hasSmsWord) {
                 hits.add(
                     TriggerHit(
