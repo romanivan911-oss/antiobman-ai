@@ -75,6 +75,27 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                 }
             }
             "main" -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (listening) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(74.dp).padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+                        Text(
+                            text = when {
+                                !listening -> "🛡️ Нажмите «Слушать рядом» для проверки речи"
+                                liveHeardText.isBlank() -> "🟢 Защита активна: говорите..."
+                                else -> "🟢 Услышано: $liveHeardText"
+                            },
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (listening) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Box(Modifier.weight(1f)) {
                     MainScreen(
                         caregiversCount = state.caregivers.size,

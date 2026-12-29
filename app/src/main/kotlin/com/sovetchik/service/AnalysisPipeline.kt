@@ -5,6 +5,7 @@ import android.content.Context
 import com.sovetchik.core.*
 import com.sovetchik.core.Constants.SUMMARY_DEDUPE_MS
 import com.sovetchik.core.policy.match
+import com.sovetchik.core.policy.shouldAutoStopManual
 import com.sovetchik.core.policy.mergeHits
 import com.sovetchik.core.policy.tokens
 import com.sovetchik.core.score.evaluateState
@@ -30,7 +31,8 @@ class AnalysisPipeline(
     private val onPushAlert: (SummaryBlock, List<Caregiver>) -> List<String> = { _, _ -> emptyList() },
     private val gemmaAnalyzer: GemmaAnalyzer? = null,
     private val appContext: Context? = null,
-    private val onLiveTranscript: (String) -> Unit = {}
+    private val onLiveTranscript: (String) -> Unit = {},
+    private val onAutoStop: () -> Unit = {}
 ) {
     private var activeSessionId: String? = null
     private var activeAsr: AsrPort? = null
@@ -41,18 +43,28 @@ class AnalysisPipeline(
     private val recentUtterances = CopyOnWriteArrayList<Pair<Long, String>>()
     private val sessionActions = CopyOnWriteArrayList<String>()
     private var hits: List<TriggerHit> = emptyList()
+    private var dismissCount = 0
     private var currentRisk: RiskState = RiskState(RiskLevel.CALM, 0, emptyList(), "Слушаю разговор", "Будьте осторожны")
     private val sentSummaries = mutableMapOf<String, Long>()
     @Volatile private var running = false
+    @Volatile private var manualMode = false
+    @Volatile private var lastSpeechAtMs = 0L
+    @Volatile private var lastHitAtMs = 0L
     private var tickerThread: Thread? = null
     private val deepfakeDetector = DeepfakeVoiceDetector()
 
-    fun startSession(ctx: CallContext, now: Long = System.currentTimeMillis()): Boolean {
-        val speakerOk = enableSpeakerFn()
-        onSpeakerHint(!speakerOk)
-        answerCallFn()
+    fun startSession(ctx: CallContext, now: Long = System.currentTimeMillis(), manual: Boolean = false): Boolean {
+        manualMode = manual
+        lastSpeechAtMs = now
+        lastHitAtMs = now
+        val speakerOk = if (manual) true else enableSpeakerFn()
+        if (!manual) {
+            onSpeakerHint(!speakerOk)
+            answerCallFn()
+        }
         activeSessionId = UUID.randomUUID().toString()
         hits = emptyList()
+        dismissCount = 0
         deepfakeDetector.reset()
         sessionActions.clear()
         partialTranscript = ""
@@ -76,10 +88,17 @@ class AnalysisPipeline(
         gemmaAnalyzer?.prepareAsync()
 
         overlay.listeningStarted = true
-        overlay.showCollapsed(
-            if (speakerOk) "🟢 Оберег: слушаю разговор"
-            else "🟡 Включите «Динамик» на экране звонка!"
-        )
+        overlay.onRedCardDismissed = {
+            dismissCount++
+            val act = "Закрыл предупреждение о мошенничестве (#$dismissCount)"
+            if (act !in sessionActions) sessionActions.add(act)
+            val curCtx = store.getCallContext()
+            if (dismissCount == 2 && curCtx != null) {
+                val nowMs = System.currentTimeMillis()
+                val sosBlock = SummaryBlock("sos_dismiss_$nowMs", RiskLevel.HIGH, "Тревога: пользователь повторно закрывает предупреждение о мошенничестве во время разговора (${curCtx.number}). Срочно перезвоните!", nowMs)
+                onPushAlert(sosBlock, store.getCaregivers())
+            }
+        }
 
         running = true
         tickerThread = Thread {
@@ -98,14 +117,14 @@ class AnalysisPipeline(
 
     fun onTranscriptChunk(text: String, now: Long = System.currentTimeMillis()) {
         partialTranscript = text
-        if (text.isNotBlank()) fullTranscriptBuilder.append(text).append(' ')
+        if (text.isNotBlank()) {
+            android.util.Log.i("WHISPER_HEARD", text)
+            fullTranscriptBuilder.append(text).append(' ')
+            lastSpeechAtMs = now
+            onLiveTranscript(text)
+        }
         recentUtterances.add(now to text)
         recentUtterances.removeAll { now - it.first > 15_000L }
-        if (text.isNotBlank()) onLiveTranscript(text)
-        if (currentRisk.level != RiskLevel.HIGH) {
-            val shortText = if (text.length > 45) "..." + text.takeLast(45) else text
-            overlay.showCollapsed("🟢 Слышу: $shortText")
-        }
         lastTickAt = 0L
         onTick(now)
     }
@@ -134,6 +153,7 @@ class AnalysisPipeline(
         val words = tokens(combined.ifBlank { partialTranscript })
         val cats = store.getCategories()
         val freshHits = match(cats, words, now)
+        if (freshHits.isNotEmpty()) lastHitAtMs = now
         val merged = mergeHits(hits, freshHits)
         val updatedCtx = ctx.copy(durationSec = ((now - ctx.startedAt) / 1000L).toInt().coerceAtLeast(ctx.durationSec))
         store.saveCallContext(updatedCtx)
@@ -145,8 +165,30 @@ class AnalysisPipeline(
         store.saveTriggerHits(merged)
         store.saveRiskState(newRisk)
 
+        if (appContext != null && !updatedCtx.isContact && updatedCtx.durationSec > 120 && merged.any { it.categoryId == "isolation" }) {
+            val otherCatId = merged.firstOrNull { it.categoryId != "isolation" }?.categoryId
+            val topicRu = cats.firstOrNull { it.id == otherCatId }?.titleRu ?: "Секретность"
+            if (SilentBeacon.maybeSend(appContext, topicRu, store.getCaregivers(), now)) {
+                val act = "Отправлен тихий сигнал опекуну"
+                if (act !in sessionActions) sessionActions.add(act)
+            }
+        }
+        val isPause = pcm.isEmpty() || !com.sovetchik.platform.Vad.isSpeech(pcm)
+        if (isPause && appContext != null && !updatedCtx.isContact && updatedCtx.durationSec > 60 && merged.any { it.categoryId == "money" || it.categoryId == "credit" }) {
+            if (VoiceGuard.maybeSpeak(appContext, isInCall = true)) {
+                val act = "Озвучено голосовое предупреждение"
+                if (act !in sessionActions) sessionActions.add(act)
+            }
+        }
         if (newRisk.level != oldRisk.level || newRisk.hits.size != oldRisk.hits.size) {
+            CallRegistry.recordRiskLevel(newRisk.level)
             onStateChanged(oldRisk, newRisk, updatedCtx, now)
+        }
+
+        if (shouldAutoStopManual(manualMode, lastSpeechAtMs, now, lastHitAtMs)) {
+            stopSession(now)
+            onAutoStop()
+            return
         }
 
         if (newRisk.level != RiskLevel.HIGH && combined.length >= 35) {
@@ -167,6 +209,7 @@ class AnalysisPipeline(
                 currentRisk = nextRisk
                 store.saveTriggerHits(nextHits)
                 store.saveRiskState(nextRisk)
+                CallRegistry.recordRiskLevel(RiskLevel.HIGH)
                 onLevelHigh(nextRisk, updatedCtx, tNow)
             }
         }
@@ -176,15 +219,20 @@ class AnalysisPipeline(
         if (new.level == RiskLevel.HIGH) {
             onLevelHigh(new, ctx, now)
         } else if (new.level == RiskLevel.SUSPICIOUS) {
-            overlay.showCollapsed("🟠 Подозрительно: ${new.adviceRu}")
             maybeSendSummary(ctx, new, now)
         }
     }
 
     fun onLevelHigh(state: RiskState, ctx: CallContext, now: Long) {
-        val word = state.hits.lastOrNull()?.phrase ?: "опасная просьба"
-        val replyHint = latestTeleprompterReply.ifBlank { AiTeleprompter.suggestReply(word) }
-        overlay.showRedCard("🔴 ОСТОРОЖНО! Услышано: «$word».\n$replyHint")
+        ScreenWake.wakeForAlert(appContext)
+        val lastHit = state.hits.lastOrNull()
+        if (lastHit?.categoryId == "doorstep") {
+            overlay.showDoorstepBanner("🚪 За дверью похоже на мошенников. Не открывайте, не подписывайте, не показывайте документы")
+        } else {
+            val word = lastHit?.phrase ?: "опасная просьба"
+            val replyHint = latestTeleprompterReply.ifBlank { AiTeleprompter.suggestReply(word) }
+            overlay.showRedCard("🔴 ОСТОРОЖНО! Услышано: «$word».\n$replyHint")
+        }
         val delivered = maybeSendSummary(ctx, state, now)
         onHighAlertUi(state, delivered)
     }
@@ -216,6 +264,8 @@ class AnalysisPipeline(
         val capturedTranscript = fullTranscriptBuilder.toString().trim()
         val ctxForSummary = store.getCallContext()
         val sidForSummary = activeSessionId
+        CallRegistry.recordRiskLevel(currentRisk.level)
+        if (CallRegistry.lastCallEndedAt == 0L || currentRisk.level != RiskLevel.CALM) CallRegistry.lastCallEndedAt = now
         val wasRiskyCall = currentRisk.level == RiskLevel.HIGH || currentRisk.level == RiskLevel.SUSPICIOUS
         if (wasRiskyCall && capturedTranscript.length >= 25 && gemmaAnalyzer != null && gemmaAnalyzer.isEnabled() && ctxForSummary != null && sidForSummary != null) {
             val durSec = ((now - ctxForSummary.startedAt) / 1000L).toInt().coerceAtLeast(1)
@@ -234,7 +284,8 @@ class AnalysisPipeline(
             gemmaAnalyzer?.release()
         }
         audioCapture.clearBuffer()
-        disableSpeakerFn()
+        if (!manualMode) disableSpeakerFn()
+        manualMode = false
         overlay.hide()
         overlay.listeningStarted = false
 
@@ -261,6 +312,7 @@ class AnalysisPipeline(
         recentUtterances.clear()
         sessionActions.clear()
         hits = emptyList()
+        dismissCount = 0
         deepfakeDetector.reset()
     }
 }
