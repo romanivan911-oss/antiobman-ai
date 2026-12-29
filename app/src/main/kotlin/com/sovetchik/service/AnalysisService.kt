@@ -1,45 +1,75 @@
 package com.sovetchik.service
 
 import android.app.*
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.core.content.ContextCompat
 import com.sovetchik.core.CallContext
 import com.sovetchik.platform.*
 
+object PipelineState {
+    var isRunning: Boolean = false
+    @Volatile var liveText: String = ""
+}
+
 class AnalysisService : Service() {
     companion object {
-        @Volatile var isRunning = false
+        const val ACTION_LISTEN_MANUAL = "ACTION_LISTEN_MANUAL"
+        const val ACTION_STOP_MANUAL = "ACTION_STOP_MANUAL"
+        const val ACTION_STOP_CALL = "ACTION_STOP_CALL"
+
+        var isRunning: Boolean
+            get() = PipelineState.isRunning
+            set(value) { PipelineState.isRunning = value }
+
         private var pipeline: AnalysisPipeline? = null
+
+        fun startManual(ctx: Context) {
+            val i = Intent(ctx, AnalysisService::class.java).setAction(ACTION_LISTEN_MANUAL)
+            ContextCompat.startForegroundService(ctx, i)
+        }
+
+        fun stop(ctx: Context) {
+            val i = Intent(ctx, AnalysisService::class.java).setAction(ACTION_STOP_MANUAL)
+            ctx.startService(i)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "ACTION_STOP_CALL") {
-            pipeline?.stopSession()
-            pipeline = null
-            isRunning = false
+        val act = intent?.action
+        if (act == ACTION_STOP_CALL || act == ACTION_STOP_MANUAL) {
+            stopInternal()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val ch = "sovetchik_guard"
+        val isManual = act == ACTION_LISTEN_MANUAL
+        val ch = "sovetchik_guard_silent"
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(ch, "Защита разговора", NotificationManager.IMPORTANCE_DEFAULT))
+            val channel = NotificationChannel(ch, "Тихая защита разговора", NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
+            nm.createNotificationChannel(channel)
         }
+        val title = if (isManual) "URSco Антимошенник: слушаю рядом" else "URSco Антимошенник защищает разговор"
+        val body = if (isManual) "Анализ идёт, запись не ведётся" else "Включите динамик во время разговора с незнакомцем"
         val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, ch)
-                .setContentTitle("Оберег защищает разговор")
-                .setContentText("Включите динамик во время разговора с незнакомцем")
+                .setContentTitle(title)
+                .setContentText(body)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .build()
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(this).setContentTitle("Оберег защищает разговор").setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
+            Notification.Builder(this).setContentTitle(title).setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -48,31 +78,94 @@ class AnalysisService : Service() {
             startForeground(101, notif)
         }
 
-        if (!isRunning) {
-            val store = StoreAdapter(applicationContext)
+        if (!PipelineState.isRunning) {
+            val ctx = applicationContext
+            val store = StoreAdapter(ctx)
+            val whisperAsr = WhisperAsr(ctx, autoFreeOnStop = false)
+            val systemAsr = SystemAsr(ctx)
+            val primary = object : AsrPort {
+                override fun start(onPartial: (String) -> Unit): Boolean =
+                    if (com.sovetchik.screen.settings.AiModelPrefs.getAsrEngine(ctx) != "SYSTEM") whisperAsr.start(onPartial) else systemAsr.start(onPartial)
+                override fun feed(pcm: ShortArray) {
+                    if (com.sovetchik.screen.settings.AiModelPrefs.getAsrEngine(ctx) != "SYSTEM") whisperAsr.feed(pcm) else systemAsr.feed(pcm)
+                }
+                override fun stop() {
+                    whisperAsr.stop()
+                    systemAsr.stop()
+                }
+            }
             val p = AnalysisPipeline(
                 store = store,
-                audioCapture = AudioCapture(),
-                primaryAsr = VoskAsr(applicationContext),
-                fallbackAsr = SystemAsr(applicationContext),
-                overlay = OverlayController(applicationContext),
+                audioCapture = AudioCapture(if (isManual) AudioCapture.Profile.NEARBY else AudioCapture.Profile.CALL),
+                primaryAsr = primary,
+                fallbackAsr = systemAsr,
+                overlay = OverlayController(ctx),
                 netClient = NetClient("https://sovetnik.local", store.getInstallId()),
-                enableSpeakerFn = { SpeakerController(applicationContext).enableSpeaker() },
-                disableSpeakerFn = { SpeakerController(applicationContext).disableSpeaker() },
-                answerCallFn = { true },
-                onPushAlert = { block, cgs -> AlertNotifier.showHighAlertPush(applicationContext, block, cgs) }
+                enableSpeakerFn = { SpeakerController(ctx).enableSpeaker() },
+                disableSpeakerFn = { SpeakerController(ctx).disableSpeaker() },
+                answerCallFn = { CallAnswerController(ctx).answerIfRinging() },
+                onPushAlert = { block, cgs -> AlertNotifier.showHighAlertPush(ctx, block, cgs) },
+                gemmaAnalyzer = GemmaAnalyzer(ctx),
+                appContext = ctx,
+                onLiveTranscript = { txt -> PipelineState.liveText = txt },
+                onAutoStop = { onManualAutoStopped() }
             )
-            val num = intent?.getStringExtra("number") ?: "Неизвестный номер"
-            p.startSession(CallRegistry.current() ?: CallContext(num, false, null, System.currentTimeMillis(), 0, false))
+            val now = System.currentTimeMillis()
+            val callCtx = if (isManual) {
+                CallContext("Слушать рядом", false, null, now, 0, false)
+            } else {
+                val num = intent?.getStringExtra("number") ?: "Неизвестный номер"
+                CallRegistry.current() ?: CallContext(num, false, null, now, 0, false)
+            }
+            PipelineState.liveText = ""
+            PipelineState.isRunning = true
+            p.startSession(callCtx, now, manual = isManual)
             pipeline = p
-            isRunning = true
         }
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() {
+    private fun onManualAutoStopped() {
+        pipeline = null
+        PipelineState.isRunning = false
+        PipelineState.liveText = ""
+        try {
+            @Suppress("DEPRECATION")
+            val vib = getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib?.vibrate(android.os.VibrationEffect.createOneShot(200L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vib?.vibrate(200L)
+            }
+        } catch (_: Throwable) {}
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, "sovetchik_guard_silent")
+                    .setContentTitle("URSco Антимошенник: анализ остановлен")
+                    .setContentText("Анализ остановлен: тишина")
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this).setContentTitle("Анализ остановлен: тишина").setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
+            }
+            nm.notify(102, n)
+        } catch (_: Throwable) {}
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun stopInternal() {
         pipeline?.stopSession()
-        isRunning = false
+        pipeline = null
+        PipelineState.isRunning = false
+        PipelineState.liveText = ""
+    }
+
+    override fun onDestroy() {
+        stopInternal()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
