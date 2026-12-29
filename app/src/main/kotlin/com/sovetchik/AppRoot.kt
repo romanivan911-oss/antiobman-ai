@@ -75,6 +75,7 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                 }
             }
             "main" -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Spacer(Modifier.height(74.dp))
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = if (listening) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
