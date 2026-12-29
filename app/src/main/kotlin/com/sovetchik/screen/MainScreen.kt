@@ -159,7 +159,7 @@ fun MainScreen(
                 modifier = Modifier.fillMaxWidth().height(76.dp),
                 shape = RoundedCornerShape(18.dp)
             ) {
-                androidx.compose.foundation.Canvas(modifier = Modifier.size(24.dp)) {
+                androidx.compose.foundation.Canvas(modifier = Modifier.size(38.dp)) {
                     val w = size.width
                     val h = size.height
                     val path = androidx.compose.ui.graphics.Path().apply {
@@ -171,7 +171,7 @@ fun MainScreen(
                         lineTo(w * 0.88f, h * 0.21f)
                         close()
                     }
-                    drawPath(path = path, color = Color.White)
+                    drawPath(path = path, color = if (isListening) Color(0xFF69F0AE) else Color.White)
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(

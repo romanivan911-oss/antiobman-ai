@@ -166,7 +166,7 @@ class OverlayController(private val context: Context) {
                     container.addView(holdBox)
                 }
 
-                val topOffsetPx = if (redMode) dp(112) else dp(32)
+                val topOffsetPx = if (redMode) dp(48) else dp(32)
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
@@ -233,7 +233,7 @@ class OverlayController(private val context: Context) {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(112)
+            y = dp(48)
         }
         runCatching { wm.addView(box, params); overlayView = box }
     }

@@ -25,51 +25,31 @@ import com.sovetchik.core.summary.SummaryBuilder
 import com.sovetchik.platform.*
 import com.sovetchik.screen.*
 import com.sovetchik.screen.settings.*
-import com.sovetchik.service.AnalysisPipeline
 import com.sovetchik.service.AnalysisService
+import com.sovetchik.service.PipelineState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "") {
-    var liveHeardText by remember { mutableStateOf("") }
-    val voskAsr = remember { VoskAsr(context) }
-    val systemAsr = remember { SystemAsr(context) }
-    val overlayCtrl = remember { OverlayController(context) }
-    val pipeline = remember {
-        AnalysisPipeline(
-            store = store,
-            audioCapture = AudioCapture(),
-            primaryAsr = object : AsrPort {
-                override fun start(onPartial: (String) -> Unit): Boolean {
-                    val mode = AiModelPrefs.getAsrEngine(context)
-                    return if (mode == "VOSK") voskAsr.start(onPartial) else systemAsr.start(onPartial)
-                }
-                override fun feed(pcm: ShortArray) {
-                    if (AiModelPrefs.getAsrEngine(context) == "VOSK") voskAsr.feed(pcm) else systemAsr.feed(pcm)
-                }
-                override fun stop() {
-                    voskAsr.stop()
-                    systemAsr.stop()
-                }
-            },
-            fallbackAsr = voskAsr,
-            overlay = overlayCtrl,
-            netClient = NetClient("https://sovetnik.local", store.getInstallId()),
-            enableSpeakerFn = { SpeakerController(context).enableSpeaker() },
-            disableSpeakerFn = { SpeakerController(context).disableSpeaker() },
-            answerCallFn = { CallAnswerController(context).answerIfRinging() },
-            onPushAlert = { block, cgs -> AlertNotifier.showHighAlertPush(context, block, cgs) },
-            gemmaAnalyzer = GemmaAnalyzer(context),
-            appContext = context,
-            onLiveTranscript = { txt -> liveHeardText = txt }
-        )
-    }
+    var liveHeardText by remember { mutableStateOf(PipelineState.liveText) }
+    val whisperEngine = remember { com.sovetchik.platform.audio.WhisperEngine(context) }
     var state by remember { mutableStateOf(syncBuiltInCategories(store.getAppState()).also { store.saveAppState(it) }) }
     var sharedPayload by remember { mutableStateOf(initialSharedText) }
     var screen by remember { mutableStateOf(when { initialSharedText.isNotBlank() -> "scam_check"; state.onboardingDone -> "main"; else -> "onboarding" }) }
     var catIdx by remember { mutableStateOf(0) }
-    var listening by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(PipelineState.isRunning) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val nowRun = PipelineState.isRunning
+            if (listening && !nowRun) {
+                state = store.getAppState()
+            }
+            listening = nowRun
+            liveHeardText = PipelineState.liveText
+            delay(350L)
+        }
+    }
     var alertMsg by remember { mutableStateOf<String?>(null) }
     var seniorAlarmReason by remember { mutableStateOf<String?>(null) }
     var seniorGuardOn by remember { mutableStateOf(false && context.getSharedPreferences("sovetchik_ui", Context.MODE_PRIVATE).getBoolean("senior_guard", true)) }
@@ -88,43 +68,25 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                             Manifest.permission.RECORD_AUDIO,
                             Manifest.permission.POST_NOTIFICATIONS,
                                                         Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
-                            Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS
+                            Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE
                         )
                     )
                     screen = "main"
                 }
             }
-            "main" -> Column(Modifier.fillMaxSize()) {
-                if (listening) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
-                        modifier = Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            if (liveHeardText.isBlank()) "🟢 Защита активна: говорите..." else "🟢 Услышано: $liveHeardText",
-                            modifier = Modifier.padding(14.dp),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF1B5E20)
-                        )
-                    }
-                }
+            "main" -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Box(Modifier.weight(1f)) {
                     MainScreen(
                         caregiversCount = state.caregivers.size,
                         maxCaregivers = MAX_CAREGIVERS,
-                        isInCall = true,
+                        canListen = true,
                         isListening = listening,
                         onListen = {
                             if (!listening) {
-                                try { ContextCompat.startForegroundService(context, Intent(context, AnalysisService::class.java)) } catch (_: Throwable) {}
-                                pipeline.startSession(CallRegistry.current() ?: CallContext("Неизвестный", false, null, System.currentTimeMillis(), 0, false))
+                                AnalysisService.startManual(context)
                                 listening = true
                             } else {
-                                try { context.stopService(Intent(context, AnalysisService::class.java)) } catch (_: Throwable) {}
-                                pipeline.stopSession()
-                                state = store.getAppState()
-                                overlayCtrl.hide()
+                                AnalysisService.stop(context)
                                 liveHeardText = ""
                                 listening = false
                             }
@@ -135,15 +97,25 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                         onScamCheck = { sharedPayload = ""; screen = "scam_check" },
                         sosEnabled = sosVisible,
                         onSos = {
-                            val now = System.currentTimeMillis()
-                            val cur = CallRegistry.current()
-                            val num = cur?.number ?: "Кнопка SOS"
-                            val sosBlock = SummaryBlock("sos_$now", RiskLevel.HIGH, "🆘 СРОЧНАЯ ПОМОЩЬ! Нажата кнопка SOS в приложении «Оберег». Номер: $num", now)
-                            val acts = AlertNotifier.showHighAlertPush(context, sosBlock, state.caregivers)
-                            alertTitle = "🆘 СИГНАЛ SOS ОТПРАВЛЕН"
-                            alertMsg = sosBlock.text + if (acts.isNotEmpty()) "\n\n" + acts.joinToString("\n") else ""
-                            state = appendSession(state, SessionRecord("sos_$now", num, now, 0, RiskLevel.HIGH, listOf("manual_sos"), listOf("Нажата кнопка ПОМОЩЬ (SOS)"), acts)).also { store.saveAppState(it) }
-                        }
+                            val activeCgs = com.sovetchik.core.policy.activePhoneCaregivers(state.caregivers)
+                            if (activeCgs.isEmpty()) {
+                                screen = "caregivers"
+                            } else {
+                                val now = System.currentTimeMillis()
+                                val num = CallRegistry.current()?.number ?: "Кнопка SOS"
+                                val sosBlock = SummaryBlock("sos_$now", RiskLevel.HIGH, "🆘 СРОЧНАЯ ПОМОЩЬ! Нажата кнопка SOS в приложении «URSco Антимошенник». Номер: $num", now)
+                                alertTitle = "🆘 ВЫЗОВ БЛИЗКИХ (SOS)"
+                                alertMsg = "Сбрасываем вызов и звоним: ${activeCgs.joinToString(", ") { it.name }}..."
+                                SosCaller.startSosSequence(context, state.caregivers, sosBlock) { resText, acts ->
+                                    rootScope.launch {
+                                        alertTitle = "🆘 ИТОГ ВЫЗОВА SOS"
+                                        alertMsg = resText
+                                        state = appendSession(store.getAppState(), SessionRecord("sos_$now", num, now, 0, RiskLevel.HIGH, listOf("manual_sos"), listOf("Нажата кнопка ПОМОЩЬ (SOS)"), acts)).also { store.saveAppState(it) }
+                                    }
+                                }
+                            }
+                        },
+                        onAddCaregiver = { screen = "caregivers" }
                     )
                 }
                 alertMsg?.let { msg ->
@@ -162,31 +134,12 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                         sosVisible = v
                         context.getSharedPreferences("sovetchik_ui", Context.MODE_PRIVATE).edit().putBoolean("sos_visible", v).apply()
                     },
-                    seniorGuardEnabled = seniorGuardOn,
-                    onToggleSeniorGuard = { v ->
-                        seniorGuardOn = v
-                        context.getSharedPreferences("sovetchik_ui", Context.MODE_PRIVATE).edit().putBoolean("senior_guard", v).apply()
-                    },
-                    onTestFall = { seniorAlarmReason = "Тест: падение и неподвижность"; screen = "main" },
-                    onAiModel = { screen = "ai_model" },
-                    onWearable = { screen = "wearable" },
                     onCategories = { screen = "categories" },
                     onCaregivers = { screen = "caregivers" },
-                    onPermissions = {
-                        try {
-                            val intent = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:${context.packageName}")
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                        } catch (_: Throwable) {}
-                    },
-                    onAccessibilityMic = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    },
-                    onNotificationAccess = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    },
+                    onSpeech = { screen = "speech" },
+                    onAiModel = { screen = "ai_model" },
+                    onPermissions = { screen = "permissions" },
+                    onPhoneSettings = { screen = "phone_settings" },
                     onHelp = { screen = "help" },
                     onTestAlert = {
                         val now = System.currentTimeMillis()
@@ -202,6 +155,9 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                     onBack = { screen = "main" }
                 )
             }
+            "speech" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { SpeechScreen(whisperEngine) { screen = "settings" } }
+            "permissions" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { PermissionsScreen { screen = "settings" } }
+            "phone_settings" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { PhoneSettingsScreen { screen = "settings" } }
             "ai_model" -> Box(Modifier.fillMaxSize().safeDrawingPadding()) { AiModelScreen { screen = "settings" } }
             "categories" -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Box(Modifier.weight(1f)) {
