@@ -47,6 +47,8 @@ data class CallContext(
     val isBlacklisted: Boolean
 )
 
+fun CallContext.isTrustedContact(manual: Boolean = false): Boolean = !manual && isContact && !isBlacklisted
+
 @Serializable
 data class RiskState(
     val level: RiskLevel,

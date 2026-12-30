@@ -26,7 +26,7 @@ fun adviceFor(level: RiskLevel, hits: List<TriggerHit>): String = when (level) {
 }
 
 fun evaluateState(ctx: CallContext, hits: List<TriggerHit>, categories: List<Category>): RiskState {
-    if (ctx.isContact && !ctx.isBlacklisted) {
+    if (ctx.isTrustedContact()) {
         return RiskState(RiskLevel.CALM, 0, emptyList(), "Звонок от контакта", "Алармы для своих контактов отключены.")
     }
     val weightMap = categories.associate { it.id to it.weight }

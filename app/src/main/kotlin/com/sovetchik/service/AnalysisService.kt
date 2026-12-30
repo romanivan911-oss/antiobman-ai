@@ -8,11 +8,13 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.sovetchik.core.CallContext
+import com.sovetchik.core.isTrustedContact
 import com.sovetchik.platform.*
 
 object PipelineState {
     var isRunning: Boolean = false
     var isManual: Boolean = false
+    @Volatile var isTrustedContact: Boolean = false
     @Volatile var liveText: String = ""
 }
 
@@ -60,6 +62,14 @@ class AnalysisService : Service() {
         }
 
         val isManual = act == ACTION_LISTEN_MANUAL
+        val now = System.currentTimeMillis()
+        val callCtx = if (isManual) {
+            CallContext("Слушать рядом", false, null, now, 0, false)
+        } else {
+            val num = intent?.getStringExtra("number") ?: "Неизвестный номер"
+            CallRegistry.current() ?: CallContext(num, false, null, now, 0, false)
+        }
+        val trusted = callCtx.isTrustedContact(isManual)
         val ch = "sovetchik_guard_silent"
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -69,8 +79,16 @@ class AnalysisService : Service() {
             }
             nm.createNotificationChannel(channel)
         }
-        val title = if (isManual) "АнтиОбман ИИ: слушаю рядом" else "АнтиОбман ИИ защищает разговор"
-        val body = if (isManual) "Анализ идёт, запись не ведётся" else "Включите динамик во время разговора с незнакомцем"
+        val title = when {
+            isManual -> "АнтиОбман ИИ: слушаю рядом"
+            trusted -> "АнтиОбман ИИ: звонок от контакта"
+            else -> "АнтиОбман ИИ защищает разговор"
+        }
+        val body = when {
+            isManual -> "Анализ идёт, запись не ведётся"
+            trusted -> "Звонок от контакта — алармы отключены"
+            else -> "Включите динамик во время разговора с незнакомцем"
+        }
         val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, ch)
                 .setContentTitle(title)
@@ -118,16 +136,11 @@ class AnalysisService : Service() {
                 gemmaAnalyzer = GemmaAnalyzer(ctx),
                 appContext = ctx,
                 onLiveTranscript = { txt -> PipelineState.liveText = txt },
+                onTrustedContactChanged = { flag -> PipelineState.isTrustedContact = flag },
                 onAutoStop = { onManualAutoStopped() }
             )
-            val now = System.currentTimeMillis()
-            val callCtx = if (isManual) {
-                CallContext("Слушать рядом", false, null, now, 0, false)
-            } else {
-                val num = intent?.getStringExtra("number") ?: "Неизвестный номер"
-                CallRegistry.current() ?: CallContext(num, false, null, now, 0, false)
-            }
             PipelineState.liveText = ""
+            PipelineState.isTrustedContact = trusted
             PipelineState.isManual = isManual
             PipelineState.isRunning = true
             p.startSession(callCtx, now, manual = isManual)
@@ -140,6 +153,7 @@ class AnalysisService : Service() {
         pipeline = null
         PipelineState.isRunning = false
         PipelineState.isManual = false
+        PipelineState.isTrustedContact = false
         PipelineState.liveText = ""
         try {
             @Suppress("DEPRECATION")
@@ -174,6 +188,7 @@ class AnalysisService : Service() {
         pipeline = null
         PipelineState.isRunning = false
         PipelineState.isManual = false
+        PipelineState.isTrustedContact = false
         PipelineState.liveText = ""
     }
 

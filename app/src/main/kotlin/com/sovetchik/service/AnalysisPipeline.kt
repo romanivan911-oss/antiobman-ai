@@ -32,6 +32,7 @@ class AnalysisPipeline(
     private val gemmaAnalyzer: GemmaAnalyzer? = null,
     private val appContext: Context? = null,
     private val onLiveTranscript: (String) -> Unit = {},
+    private val onTrustedContactChanged: (Boolean) -> Unit = {},
     private val onAutoStop: () -> Unit = {}
 ) {
     private var activeSessionId: String? = null
@@ -57,9 +58,9 @@ class AnalysisPipeline(
         manualMode = manual
         lastSpeechAtMs = now
         lastHitAtMs = now
-        val isTrustedContact = !manual && ctx.isContact && !ctx.isBlacklisted
-        val speakerOk = enableSpeakerFn()
-        if (!manual && !isTrustedContact) {
+        val trusted = ctx.isTrustedContact(manual)
+        if (!manual && !trusted) {
+            val speakerOk = enableSpeakerFn()
             onSpeakerHint(!speakerOk)
             answerCallFn()
         }
@@ -75,10 +76,9 @@ class AnalysisPipeline(
         currentRisk = evaluateState(ctx, emptyList(), store.getCategories())
         store.saveCallContext(ctx)
         store.saveRiskState(currentRisk)
+        onTrustedContactChanged(trusted)
 
-        if (isTrustedContact) {
-            onLiveTranscript("__TRUSTED_CONTACT__")
-        } else {
+        if (!trusted) {
             val cb: (String) -> Unit = { text ->
                 onTranscriptChunk(text, System.currentTimeMillis())
             }
@@ -138,8 +138,7 @@ class AnalysisPipeline(
         if (now - lastTickAt < Constants.TICK_MS && lastTickAt != 0L) return
         lastTickAt = now
 
-        val isTrustedContact = !manualMode && ctx.isContact && !ctx.isBlacklisted
-        if (isTrustedContact) {
+        if (ctx.isTrustedContact(manualMode)) {
             val updatedCtx = ctx.copy(durationSec = ((now - ctx.startedAt) / 1000L).toInt().coerceAtLeast(ctx.durationSec))
             store.saveCallContext(updatedCtx)
             return
@@ -157,12 +156,12 @@ class AnalysisPipeline(
             }
         }
         val combined = recentUtterances.filter { now - it.first <= 15_000L }.joinToString(" ") { it.second }
-        if (!isTrustedContact && appContext != null && combined.isNotBlank()) {
+        if (!ctx.isTrustedContact(manualMode) && appContext != null && combined.isNotBlank()) {
             FamilySecretGuard.checkTranscript(appContext, combined, store.getCaregivers())
         }
         val words = tokens(combined.ifBlank { partialTranscript })
         val cats = store.getCategories()
-        val freshHits = if (isTrustedContact) emptyList() else match(cats, words, now)
+        val freshHits = if (ctx.isTrustedContact(manualMode)) emptyList() else match(cats, words, now)
         if (freshHits.isNotEmpty()) lastHitAtMs = now
         val merged = mergeHits(hits, freshHits)
         val updatedCtx = ctx.copy(durationSec = ((now - ctx.startedAt) / 1000L).toInt().coerceAtLeast(ctx.durationSec))
@@ -201,7 +200,7 @@ class AnalysisPipeline(
             return
         }
 
-        if (!isTrustedContact && newRisk.level != RiskLevel.HIGH && combined.length >= 35) {
+        if (!ctx.isTrustedContact(manualMode) && newRisk.level != RiskLevel.HIGH && combined.length >= 35) {
             gemmaAnalyzer?.analyzeTranscriptAsync(combined) { aiReason, suggestedReply ->
                 if (!running || currentRisk.level == RiskLevel.HIGH) return@analyzeTranscriptAsync
                 val tNow = System.currentTimeMillis()

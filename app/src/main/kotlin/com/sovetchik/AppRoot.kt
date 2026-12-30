@@ -85,7 +85,7 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                         Text(
                             text = when {
                                 !listening -> "🛡️ Нажмите «Слушать рядом» для проверки речи"
-                                liveHeardText == "__TRUSTED_CONTACT__" -> "🛡️ Звонок от контакта — алармы отключены"
+                                com.sovetchik.service.PipelineState.isTrustedContact -> "🛡️ Звонок от контакта — алармы отключены"
                                 liveHeardText.isBlank() -> "🟢 Защита активна: говорите..."
                                 else -> "🟢 Услышано: $liveHeardText"
                             },
