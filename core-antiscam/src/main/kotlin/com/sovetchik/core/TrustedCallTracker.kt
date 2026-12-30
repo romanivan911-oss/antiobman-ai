@@ -4,6 +4,13 @@ import java.util.UUID
 
 const val CONTACT_CALL_ACTION_TAG = "contact_call"
 
+fun SessionRecord.isRoutineContactCall(): Boolean = CONTACT_CALL_ACTION_TAG in actions
+
+fun filterLogSessions(sessions: List<SessionRecord>, showAllCalls: Boolean): List<SessionRecord> {
+    val base = if (showAllCalls) sessions else sessions.filterNot { it.isRoutineContactCall() }
+    return base.reversed()
+}
+
 fun decideContactSessionOnIdle(
     endedCtx: CallContext?,
     wasOffhook: Boolean,

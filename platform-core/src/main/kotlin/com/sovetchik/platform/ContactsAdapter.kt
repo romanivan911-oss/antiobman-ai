@@ -29,4 +29,22 @@ class ContactsAdapter(private val ctx: Context) {
         ctx.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, o)
         return o
     }
+
+    fun resolveContactNames(numbers: Iterable<String>): Map<String, String> {
+        val targetMap = mutableMapOf<String, MutableList<String>>()
+        for (raw in numbers) {
+            val d = raw.filter { it.isDigit() }
+            if (d.length >= 7) targetMap.getOrPut(d.takeLast(10)) { mutableListOf() }.add(raw)
+        }
+        if (targetMap.isEmpty()) return emptyMap()
+        val result = mutableMapOf<String, String>()
+        for (rawList in targetMap.values) {
+            val sample = rawList.first()
+            val name = contactName(sample)
+            if (name != null) {
+                for (raw in rawList) result[raw] = name
+            }
+        }
+        return result
+    }
 }

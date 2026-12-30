@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.sp
 import com.sovetchik.core.AppState
 import com.sovetchik.core.CONTACT_CALL_ACTION_TAG
 import com.sovetchik.core.RiskLevel
+import com.sovetchik.core.filterLogSessions
+import com.sovetchik.core.isRoutineContactCall
 import com.sovetchik.core.summary.SummaryBuilder
 import com.sovetchik.platform.ContactsAdapter
 
@@ -23,16 +25,15 @@ fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
     val contacts = remember(context) { ContactsAdapter(context) }
     var showAllCalls by remember { mutableStateOf(false) }
 
+    val contactNamesByNumber = remember(state.sessions) {
+        val contactNumbers = state.sessions.filter { it.isRoutineContactCall() }.map { it.number }.distinct()
+        contacts.resolveContactNames(contactNumbers)
+    }
     val hiddenCount = remember(state.sessions) {
-        state.sessions.count { CONTACT_CALL_ACTION_TAG in it.actions }
+        state.sessions.count { it.isRoutineContactCall() }
     }
     val visibleSessions = remember(state.sessions, showAllCalls) {
-        val base = if (showAllCalls) {
-            state.sessions
-        } else {
-            state.sessions.filter { CONTACT_CALL_ACTION_TAG !in it.actions }
-        }
-        base.reversed()
+        filterLogSessions(state.sessions, showAllCalls)
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -58,9 +59,9 @@ fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
             Spacer(Modifier.weight(1f))
         } else {
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(visibleSessions) { rec ->
-                    val isContactCall = CONTACT_CALL_ACTION_TAG in rec.actions
-                    val resolvedName = remember(rec.number) { contacts.contactName(rec.number) }
+                items(visibleSessions, key = { it.id }) { rec ->
+                    val isContactCall = rec.isRoutineContactCall()
+                    val resolvedName = contactNamesByNumber[rec.number]
                     val realActions = remember(rec.actions) { rec.actions.filter { it != CONTACT_CALL_ACTION_TAG } }
 
                     val (badgeText, badgeColor) = when (rec.level) {

@@ -133,4 +133,21 @@ class PipelineTrustedContactTest {
         val stranger = CallContext("+79990000000", isContact = false, contactName = null, startedAt = 1000L, durationSec = 0, isBlacklisted = false)
         assertNull(decideContactSessionOnIdle(stranger, wasOffhook = true, answeredAtMs = 2000L, nowMs = 10000L, id = "3"))
     }
+
+    @Test fun filterLogSessionsHidesOnlyRoutineContactCallsWhenDisabled() {
+        val contactRec = SessionRecord("c1", "+79991112233", 1000L, 45, RiskLevel.CALM, emptyList(), emptyList(), listOf(CONTACT_CALL_ACTION_TAG))
+        val calmStrangerRec = SessionRecord("s1", "+79990001122", 2000L, 30, RiskLevel.CALM, emptyList(), emptyList(), emptyList())
+        val dangerStrangerRec = SessionRecord("s2", "+79990003344", 3000L, 60, RiskLevel.HIGH, listOf("sms_code"), listOf("код из смс"), listOf("Показан красный баннер"))
+
+        assertTrue(contactRec.isRoutineContactCall())
+        assertFalse(calmStrangerRec.isRoutineContactCall())
+        assertFalse(dangerStrangerRec.isRoutineContactCall())
+
+        val all = listOf(contactRec, calmStrangerRec, dangerStrangerRec)
+        val filtered = filterLogSessions(all, showAllCalls = false)
+        assertEquals(listOf("s2", "s1"), filtered.map { it.id })
+
+        val full = filterLogSessions(all, showAllCalls = true)
+        assertEquals(listOf("s2", "s1", "c1"), full.map { it.id })
+    }
 }
