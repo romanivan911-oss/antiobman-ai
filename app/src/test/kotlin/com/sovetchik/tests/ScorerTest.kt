@@ -2,18 +2,24 @@ package com.sovetchik.tests
 
 import com.sovetchik.core.*
 import com.sovetchik.core.policy.builtInCategories
+import com.sovetchik.core.policy.match
+import com.sovetchik.core.policy.tokens
 import com.sovetchik.core.score.evaluateState
 import kotlin.test.*
 
 class ScorerTest {
     private val cats = builtInCategories()
 
-    @Test fun contactAlwaysCalmUnlessHardHit() {
+    @Test fun contactAlwaysCalmEvenOnHardCodeOrInvest() {
         val ctx = CallContext("+79991112233", true, "Мама", 1000L, 400, false)
-        val softHit = TriggerHit("t1", "money", "перевод", TriggerKind.CATEGORY, 2000L)
-        assertEquals(RiskLevel.CALM, evaluateState(ctx, listOf(softHit), cats).level)
-        val hardHit = TriggerHit("t2", "hard_codes", "код из смс", TriggerKind.HARD, 3000L)
-        assertEquals(RiskLevel.HIGH, evaluateState(ctx, listOf(hardHit), cats).level)
+        val hardSmsHits = match(cats, tokens("назовите код из смс"), 2000L)
+        val investHits = match(cats, tokens("инвестиции брокерский счёт"), 2500L)
+        val codeHits = match(cats, tokens("код кот"), 3000L)
+
+        val res = evaluateState(ctx, hardSmsHits + investHits + codeHits, cats)
+        assertEquals(RiskLevel.CALM, res.level)
+        assertEquals(0, res.score)
+        assertTrue(res.hits.isEmpty())
     }
 
     @Test fun isolationComboEscalatesToHigh() {
@@ -30,20 +36,16 @@ class ScorerTest {
         val urg = TriggerHit("u1", "urgency", "срочно", TriggerKind.CATEGORY, 2000L)
         val bank = TriggerHit("b1", "bank", "служба безопасности", TriggerKind.CATEGORY, 2500L)
 
-        // 1. Все 4 условия выполнены -> HIGH (100)
         val full = evaluateState(CallContext("+79990000000", false, null, 1000L, 180, false), listOf(urg, bank), cats)
         assertEquals(100, full.score)
         assertEquals(RiskLevel.HIGH, full.level)
 
-        // 2. Меньше 180 с -> не 100
         val shortCall = evaluateState(CallContext("+79990000000", false, null, 1000L, 120, false), listOf(urg, bank), cats)
         assertTrue(shortCall.score < 100)
 
-        // 3. Контакт из записной книжки -> не срабатывает
         val known = evaluateState(CallContext("+79990000000", true, "Друг", 1000L, 240, false), listOf(urg, bank), cats)
-        assertNotEquals(RiskLevel.HIGH, known.level)
+        assertEquals(RiskLevel.CALM, known.level)
 
-        // 4. Только urgency без bank/money/credit/hard_codes -> не 100
         val onlyUrg = evaluateState(CallContext("+79990000000", false, null, 1000L, 240, false), listOf(urg), cats)
         assertTrue(onlyUrg.score < 100)
     }

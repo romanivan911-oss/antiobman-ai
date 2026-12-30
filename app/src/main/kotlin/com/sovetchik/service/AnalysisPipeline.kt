@@ -146,13 +146,14 @@ class AnalysisPipeline(
             }
         }
 
+        val isTrustedContact = ctx.isContact && !ctx.isBlacklisted
         val combined = recentUtterances.filter { now - it.first <= 15_000L }.joinToString(" ") { it.second }
-        if (appContext != null && combined.isNotBlank()) {
+        if (!isTrustedContact && appContext != null && combined.isNotBlank()) {
             FamilySecretGuard.checkTranscript(appContext, combined, store.getCaregivers())
         }
         val words = tokens(combined.ifBlank { partialTranscript })
         val cats = store.getCategories()
-        val freshHits = match(cats, words, now)
+        val freshHits = if (isTrustedContact) emptyList() else match(cats, words, now)
         if (freshHits.isNotEmpty()) lastHitAtMs = now
         val merged = mergeHits(hits, freshHits)
         val updatedCtx = ctx.copy(durationSec = ((now - ctx.startedAt) / 1000L).toInt().coerceAtLeast(ctx.durationSec))
@@ -191,7 +192,7 @@ class AnalysisPipeline(
             return
         }
 
-        if (newRisk.level != RiskLevel.HIGH && combined.length >= 35) {
+        if (!isTrustedContact && newRisk.level != RiskLevel.HIGH && combined.length >= 35) {
             gemmaAnalyzer?.analyzeTranscriptAsync(combined) { aiReason, suggestedReply ->
                 if (!running || currentRisk.level == RiskLevel.HIGH) return@analyzeTranscriptAsync
                 val tNow = System.currentTimeMillis()

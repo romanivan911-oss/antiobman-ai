@@ -26,20 +26,18 @@ fun adviceFor(level: RiskLevel, hits: List<TriggerHit>): String = when (level) {
 }
 
 fun evaluateState(ctx: CallContext, hits: List<TriggerHit>, categories: List<Category>): RiskState {
-    val weightMap = categories.associate { it.id to it.weight }
-    var score = 0
-    if (!ctx.isContact) {
-        score += 20
-        for (h in hits) score += weightMap[h.categoryId] ?: 30
-    } else {
-        for (h in hits.filter { it.kind == TriggerKind.HARD }) score += weightMap[h.categoryId] ?: 100
+    if (ctx.isContact && !ctx.isBlacklisted) {
+        return RiskState(RiskLevel.CALM, 0, emptyList(), "Звонок от контакта", "Алармы для своих контактов отключены.")
     }
+    val weightMap = categories.associate { it.id to it.weight }
+    var score = 20
+    for (h in hits) score += weightMap[h.categoryId] ?: 30
     if (ctx.isBlacklisted) score += 50
 
     val hitCats = hits.map { it.categoryId }.toSet()
-    val isolationCombo = !ctx.isContact && "isolation" in hitCats && hitCats.any { it != "isolation" }
+    val isolationCombo = "isolation" in hitCats && hitCats.any { it != "isolation" }
     val pressureTargets = setOf("bank", "money", "credit", "hard_codes")
-    val pressureCombo = !ctx.isContact && ctx.durationSec >= 180 && ("urgency" in hitCats) && hitCats.any { it in pressureTargets }
+    val pressureCombo = ctx.durationSec >= 180 && ("urgency" in hitCats) && hitCats.any { it in pressureTargets }
 
     if (hasHardHit(hits) || isolationCombo || pressureCombo || score >= 100) score = 100
     val level = levelFromScore(score)
