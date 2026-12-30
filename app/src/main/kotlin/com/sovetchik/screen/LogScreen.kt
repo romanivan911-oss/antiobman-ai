@@ -8,9 +8,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.sovetchik.core.AppState
 import com.sovetchik.core.CONTACT_CALL_ACTION_TAG
 import com.sovetchik.core.RiskLevel
@@ -24,27 +27,39 @@ import kotlinx.coroutines.withContext
 @Composable
 fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val contacts = remember(context) { ContactsAdapter(context) }
     var showAllCalls by remember { mutableStateOf(false) }
     var contactsVersion by remember { mutableIntStateOf(0) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    var contactNamesByNumber by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
-    DisposableEffect(contacts) {
+    DisposableEffect(lifecycleOwner) {
+        val lifeObs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(lifeObs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(lifeObs) }
+    }
+
+    DisposableEffect(contacts, resumeTick) {
         val observer = contacts.registerObserver { contactsVersion++ }
         onDispose { contacts.unregisterObserver(observer) }
     }
 
-    val contactNamesByNumber by produceState(initialValue = emptyMap<String, String>(), state.sessions, contactsVersion) {
+    LaunchedEffect(state.sessions, contactsVersion, resumeTick) {
         val contactNumbers = state.sessions.filter { it.isRoutineContactCall() }.map { it.number }.distinct()
-        value = withContext(Dispatchers.IO) {
+        val resolved = withContext(Dispatchers.IO) {
             contacts.resolveContactNames(contactNumbers)
         }
+        contactNamesByNumber = resolved
     }
 
-    val (visibleSessions, hiddenCount) = remember(state.sessions, showAllCalls) {
-        val filteredOnly = filterLogSessions(state.sessions, showAllCalls = false)
-        val hidden = (state.sessions.size - filteredOnly.size).coerceAtLeast(0)
-        val visible = if (showAllCalls) state.sessions.reversed() else filteredOnly
-        visible to hidden
+    val visibleSessions = remember(state.sessions, showAllCalls) {
+        filterLogSessions(state.sessions, showAllCalls)
+    }
+    val hiddenCount = remember(state.sessions) {
+        (state.sessions.size - filterLogSessions(state.sessions, showAllCalls = false).size).coerceAtLeast(0)
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

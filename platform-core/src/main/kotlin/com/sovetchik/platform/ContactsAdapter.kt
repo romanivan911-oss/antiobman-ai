@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
@@ -18,7 +19,17 @@ class ContactsAdapter(private val ctx: Context) {
     fun contactName(num: String): String? {
         if (!ok()) return null
         val t = d10(num); if (t.length < 7) return null
-        return resolveContactNames(listOf(num))[num]
+        return try {
+            val lookupUri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(num))
+            ctx.contentResolver.query(lookupUri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val ni = c.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+                    (if (ni >= 0) c.getString(ni) else null)?.takeIf { it.isNotBlank() } ?: "Контакт"
+                } else null
+            }
+        } catch (_: Throwable) {
+            resolveContactNames(listOf(num))[num]
+        }
     }
 
     fun resolveContactNames(numbers: Iterable<String>): Map<String, String> {
@@ -57,11 +68,13 @@ class ContactsAdapter(private val ctx: Context) {
 
     fun registerObserver(onChange: () -> Unit): ContentObserver? {
         if (!ok()) return null
-        val o = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(s: Boolean) { onChange() }
-        }
-        ctx.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, o)
-        return o
+        return runCatching {
+            val o = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(s: Boolean) { onChange() }
+            }
+            ctx.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, o)
+            o
+        }.getOrNull()
     }
 
     fun unregisterObserver(observer: ContentObserver?) {
