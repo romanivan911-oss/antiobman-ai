@@ -9,13 +9,11 @@ import android.provider.CallLog
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.sovetchik.core.CallContext
-import com.sovetchik.core.RiskLevel
-import com.sovetchik.core.SessionRecord
+import com.sovetchik.core.decideContactSessionOnIdle
 import com.sovetchik.core.isTrustedContact
 import com.sovetchik.core.store.appendSession
 import com.sovetchik.service.AnalysisService
 import com.sovetchik.service.PipelineState
-import java.util.UUID
 
 class PhoneStateReceiver : BroadcastReceiver() {
     companion object {
@@ -79,28 +77,20 @@ class PhoneStateReceiver : BroadcastReceiver() {
             CaregiverPriorityGuard.stopLoudBreakthrough()
             val endedCtx = CallRegistry.current()
             val answered = wasOffhook
-            val startTs = if (answeredAtMs > 0L) answeredAtMs else (endedCtx?.startedAt ?: System.currentTimeMillis())
+            val startTs = answeredAtMs
             wasOffhook = false
             answeredAtMs = 0L
             CallRegistry.endCall()
-            if (answered && endedCtx != null && endedCtx.isTrustedContact(false)) {
-                val durSec = ((System.currentTimeMillis() - startTs) / 1000L).toInt().coerceAtLeast(1)
+
+            val contactRec = decideContactSessionOnIdle(endedCtx, answered, startTs, System.currentTimeMillis())
+            if (contactRec != null) {
                 try {
                     val store = StoreAdapter(context)
-                    val rec = SessionRecord(
-                        id = UUID.randomUUID().toString(),
-                        number = endedCtx.number,
-                        startedAt = startTs,
-                        durationSec = durSec,
-                        level = RiskLevel.CALM,
-                        categoryIds = emptyList(),
-                        phrases = emptyList()
-                    )
-                    store.saveAppState(appendSession(store.getAppState(), rec))
+                    store.saveAppState(appendSession(store.getAppState(), contactRec))
                 } catch (_: Throwable) {}
             }
             PipelineState.isTrustedContact = false
-            if (PipelineState.isRunning) {
+            if (endedCtx == null || !endedCtx.isTrustedContact(false)) {
                 val svc = Intent(context, AnalysisService::class.java).apply { action = "ACTION_STOP_CALL" }
                 try { context.startService(svc) } catch (_: Throwable) {}
             }

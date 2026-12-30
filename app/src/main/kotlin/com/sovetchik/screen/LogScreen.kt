@@ -11,33 +11,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sovetchik.core.AppState
+import com.sovetchik.core.CONTACT_CALL_ACTION_TAG
 import com.sovetchik.core.RiskLevel
 import com.sovetchik.core.summary.SummaryBuilder
 
 @Composable
 fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
     var showAllCalls by remember { mutableStateOf(false) }
+    val hiddenCount = remember(state.sessions) {
+        state.sessions.count { CONTACT_CALL_ACTION_TAG in it.actions }
+    }
     val visibleSessions = remember(state.sessions, showAllCalls) {
         val base = if (showAllCalls) {
             state.sessions
         } else {
-            state.sessions.filter { it.level != RiskLevel.CALM || it.categoryIds.isNotEmpty() || it.phrases.isNotEmpty() }
+            state.sessions.filter { CONTACT_CALL_ACTION_TAG !in it.actions }
         }
         base.reversed()
     }
-    val hiddenCount = (state.sessions.size - visibleSessions.size).coerceAtLeast(0)
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Журнал проверок", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        if (state.sessions.isNotEmpty()) {
+        if (hiddenCount > 0 || showAllCalls) {
             OutlinedButton(
                 onClick = { showAllCalls = !showAllCalls },
                 modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
                 Text(
-                    if (showAllCalls) "Показать только проверки и тревоги"
-                    else if (hiddenCount > 0) "Показать все звонки (+$hiddenCount спокойных)"
-                    else "Показаны все записи",
+                    if (showAllCalls) "Скрыть звонки с контактами"
+                    else "Показать звонки с контактами (+$hiddenCount)",
                     fontSize = 17.sp
                 )
             }
@@ -45,7 +47,7 @@ fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
         if (visibleSessions.isEmpty()) {
             Text(
                 if (state.sessions.isEmpty()) "Пока нет записей о разговорах"
-                else "Подозрительных разговоров не зафиксировано",
+                else "Проверенных разговоров с незнакомцами пока нет",
                 fontSize = 20.sp
             )
             Spacer(Modifier.weight(1f))

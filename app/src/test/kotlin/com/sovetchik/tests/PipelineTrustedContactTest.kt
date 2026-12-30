@@ -114,4 +114,22 @@ class PipelineTrustedContactTest {
         assertFalse(overlay.listeningStarted)
         assertTrue(overlay.hideCalls >= 1)
     }
+
+    @Test fun decideContactSessionOnIdleRecordsOnlyAnsweredTrustedCalls() {
+        val daughter = CallContext("+79991112233", isContact = true, contactName = "Дочь", startedAt = 1000L, durationSec = 0, isBlacklisted = false)
+        // Пропущенный звонок от контакта (wasOffhook = false) не пишется
+        assertNull(decideContactSessionOnIdle(daughter, wasOffhook = false, answeredAtMs = 0L, nowMs = 9000L, id = "1"))
+
+        // Отвеченный звонок от контакта пишется с номером, реальной длительностью и меткой
+        val rec = decideContactSessionOnIdle(daughter, wasOffhook = true, answeredAtMs = 3000L, nowMs = 15000L, id = "2")
+        assertNotNull(rec)
+        assertEquals("+79991112233", rec.number)
+        assertEquals(12, rec.durationSec)
+        assertEquals(RiskLevel.CALM, rec.level)
+        assertTrue(CONTACT_CALL_ACTION_TAG in rec.actions)
+
+        // Звонок незнакомца не пишется через ветку контактов
+        val stranger = CallContext("+79990000000", isContact = false, contactName = null, startedAt = 1000L, durationSec = 0, isBlacklisted = false)
+        assertNull(decideContactSessionOnIdle(stranger, wasOffhook = true, answeredAtMs = 2000L, nowMs = 10000L, id = "3"))
+    }
 }
