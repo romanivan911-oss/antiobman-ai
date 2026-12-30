@@ -105,16 +105,18 @@ class AnalysisPipeline(
         }
 
         running = true
-        tickerThread = Thread {
-            while (running) {
-                try {
-                    Thread.sleep(Constants.TICK_MS)
-                    if (running) onTick(System.currentTimeMillis())
-                } catch (_: InterruptedException) {
-                    break
-                } catch (_: Throwable) {}
-            }
-        }.apply { isDaemon = true; start() }
+        if (!trusted) {
+            tickerThread = Thread {
+                while (running) {
+                    try {
+                        Thread.sleep(Constants.TICK_MS)
+                        if (running) onTick(System.currentTimeMillis())
+                    } catch (_: InterruptedException) {
+                        break
+                    } catch (_: Throwable) {}
+                }
+            }.apply { isDaemon = true; start() }
+        }
 
         return true
     }
@@ -156,12 +158,12 @@ class AnalysisPipeline(
             }
         }
         val combined = recentUtterances.filter { now - it.first <= 15_000L }.joinToString(" ") { it.second }
-        if (!ctx.isTrustedContact(manualMode) && appContext != null && combined.isNotBlank()) {
+        if (appContext != null && combined.isNotBlank()) {
             FamilySecretGuard.checkTranscript(appContext, combined, store.getCaregivers())
         }
         val words = tokens(combined.ifBlank { partialTranscript })
         val cats = store.getCategories()
-        val freshHits = if (ctx.isTrustedContact(manualMode)) emptyList() else match(cats, words, now)
+        val freshHits = match(cats, words, now)
         if (freshHits.isNotEmpty()) lastHitAtMs = now
         val merged = mergeHits(hits, freshHits)
         val updatedCtx = ctx.copy(durationSec = ((now - ctx.startedAt) / 1000L).toInt().coerceAtLeast(ctx.durationSec))
@@ -200,7 +202,7 @@ class AnalysisPipeline(
             return
         }
 
-        if (!ctx.isTrustedContact(manualMode) && newRisk.level != RiskLevel.HIGH && combined.length >= 35) {
+        if (newRisk.level != RiskLevel.HIGH && combined.length >= 35) {
             gemmaAnalyzer?.analyzeTranscriptAsync(combined) { aiReason, suggestedReply ->
                 if (!running || currentRisk.level == RiskLevel.HIGH) return@analyzeTranscriptAsync
                 val tNow = System.currentTimeMillis()

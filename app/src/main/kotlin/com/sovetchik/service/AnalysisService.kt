@@ -72,6 +72,7 @@ class AnalysisService : Service() {
             val num = intent?.getStringExtra("number") ?: "Неизвестный номер"
             CallRegistry.current() ?: CallContext(num, false, null, now, 0, false)
         }
+        // Страховка: если сервис всё же запустили через startForegroundService для контакта, соблюдаем контракт FGS до stopSelf()
         val trusted = callCtx.isTrustedContact(isManual)
         if (trusted) {
             PipelineState.isTrustedContact = true
