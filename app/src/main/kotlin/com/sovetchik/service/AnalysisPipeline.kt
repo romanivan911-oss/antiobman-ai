@@ -57,7 +57,7 @@ class AnalysisPipeline(
         manualMode = manual
         lastSpeechAtMs = now
         lastHitAtMs = now
-        val speakerOk = if (manual) true else enableSpeakerFn()
+        val speakerOk = enableSpeakerFn()
         if (!manual) {
             onSpeakerHint(!speakerOk)
             answerCallFn()

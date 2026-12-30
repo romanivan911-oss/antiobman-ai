@@ -67,6 +67,7 @@ class OverlayController(private val context: Context) {
 
     private fun showBanner(text: String, bgColor: Int, autoHideMs: Long, redMode: Boolean, textSp: Float = 18f) {
         if (!canDrawOverlays()) return
+        if (!listeningStarted && !redMode) return
         mainHandler.post {
             try {
                 hideViewOnly()

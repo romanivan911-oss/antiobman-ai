@@ -8,11 +8,16 @@ private val SINGLE_WORD_ANCHORS = setOf(
     "росфинмониторинг", "прокуратур", "следовател", "оперуполномочен",
     "микрозайм", "коллектор", "рефинансирован", "самозапрет", "банкротств",
     "обнал", "дроп", "переадресац", "деактивац",
-    "сививи", "cvv", "пинкод", "пенькод", "пилкод", "пиркод", "бинкот", "биркод",
+    "сививи", "cvv", "пинкод", "пинкут", "пенькод", "пилкод", "пиркод", "бинкот", "биркод",
+    "котизес", "сивильн",
     "реанимац", "вентиляц", "извещател", "неразглашен", "конфиденциальн",
-    "госуслуг", "телеграм", "telegram", "маркетплейс", "marketplace",
-    "код", "кот", "пинкут", "котизес", "сивильн", "парол", "смс", "sms",
-    "одноразов", "подтвержден", "секретн"
+    "госуслуг", "телеграм", "telegram", "маркетплейс", "marketplace"
+)
+
+private val EXACT_CODE_TOKENS = setOf(
+    "код", "кода", "коду", "кодом", "коде", "коды", "кодов",
+    "кот", "кота", "коту", "котом", "коте", "коты", "котэ",
+    "cv", "cvv", "свв", "сививи", "пинкут", "котизесимы"
 )
 
 fun match(categories: List<Category>, window: List<String>, atMs: Long): List<TriggerHit> {
@@ -41,9 +46,9 @@ fun match(categories: List<Category>, window: List<String>, atMs: Long): List<Tr
                 (stemPhrase.isNotEmpty() && stemPhrase in stemmedWindow)
 
             val anchorMatch = phraseStems.any { ps ->
-                ps.length >= 3 &&
-                    SINGLE_WORD_ANCHORS.any { anchor -> ps.startsWith(anchor) } &&
-                    stemmedWords.any { sw -> sw.startsWith(ps) || ps.startsWith(sw) && sw.length >= 4 }
+                ps.length >= 4 &&
+                    ps in SINGLE_WORD_ANCHORS &&
+                    stemmedWords.any { sw -> sw == ps }
             }
 
             if (fullMatch || anchorMatch) {
@@ -59,36 +64,14 @@ fun match(categories: List<Category>, window: List<String>, atMs: Long): List<Tr
             }
         }
 
-        // Прямое срабатывание hard_codes на любое упоминание код/кот/cv/смс/пин (включая «назови код», «cv код»)
         if (cat.id == "hard_codes" && disabledSet.isEmpty() && hits.none { it.categoryId == "hard_codes" }) {
-            val directHit = window.any { w ->
-                w == "cv" || w == "свв" || w == "смс" || w == "sms" ||
-                    w.startsWith("код") || w.startsWith("кот") ||
-                    w.startsWith("пин") || w.startsWith("сиви") || w.startsWith("парол")
-            }
-            if (directHit) {
+            val matchedToken = window.firstOrNull { it in EXACT_CODE_TOKENS }
+            if (matchedToken != null) {
                 hits.add(
                     TriggerHit(
-                        triggerId = "hard_codes:direct_code_token",
+                        triggerId = "hard_codes:exact_$matchedToken",
                         categoryId = "hard_codes",
-                        phrase = "код / CVV / СМС",
-                        kind = TriggerKind.HARD,
-                        atMs = atMs
-                    )
-                )
-            }
-        }
-
-        // Умная проверка пары слов в окне для hard_codes («код/кот/пароль/цифры» + «смс/сообщение» в любом порядке)
-        if (cat.id == "hard_codes" && disabledSet.isEmpty() && hits.none { it.categoryId == "hard_codes" }) {
-            val hasCodeWord = window.any { it in setOf("код", "кот", "пароль", "цифры") } || listOf("код", "кот", "парол", "цифр").any { it in rawWindow }
-            val hasSmsWord = window.any { it in setOf("смс", "сообщение", "сообщения", "эсэмэс") } || listOf("смс", "sms", "сообщен", "эсэмэс", "семис", "самес", "осмоск").any { it in rawWindow }
-            if (hasCodeWord && hasSmsWord) {
-                hits.add(
-                    TriggerHit(
-                        triggerId = "hard_codes:pair_code_sms",
-                        categoryId = "hard_codes",
-                        phrase = "код из смс",
+                        phrase = matchedToken,
                         kind = TriggerKind.HARD,
                         atMs = atMs
                     )
