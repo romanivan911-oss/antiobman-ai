@@ -9,36 +9,78 @@ import android.provider.CallLog
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.sovetchik.core.CallContext
+import com.sovetchik.core.RiskLevel
+import com.sovetchik.core.SessionRecord
+import com.sovetchik.core.store.appendSession
 import com.sovetchik.service.AnalysisService
+import com.sovetchik.service.PipelineState
+import java.util.UUID
 
 class PhoneStateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
         @Suppress("DEPRECATION") val rawNumber = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
-        val number = rawNumber?.takeIf { it.isNotBlank() } ?: CallRegistry.current()?.number?.takeIf { it != "Неизвестный номер" } ?: readLastCallLogNumber(context) ?: "Неизвестный номер"
+        val number = rawNumber?.takeIf { it.isNotBlank() }
+            ?: CallRegistry.current()?.number?.takeIf { it != "Неизвестный номер" }
+            ?: readLastCallLogNumber(context)
+            ?: "Неизвестный номер"
         if (UssdGuard.isDangerousUssd(number)) UssdGuard.triggerUssdWarning(context, number)
         val contacts = ContactsAdapter(context)
         val contactName = contacts.contactName(number)
         val isKnownContact = contactName != null
+
         if (state == TelephonyManager.EXTRA_STATE_RINGING) {
             val caregivers = try { StoreAdapter(context).getCaregivers() } catch (_: Throwable) { emptyList() }
             CaregiverPriorityGuard.onIncomingCallFromCaregiverIfUrgent(context, number, caregivers)
-            CallRegistry.startCall(CallContext(number, isKnownContact, contactName, System.currentTimeMillis(), 0, false))
+            val ctx = CallContext(number, isKnownContact, contactName, System.currentTimeMillis(), 0, false)
+            CallRegistry.startCall(ctx)
+            if (isKnownContact) {
+                PipelineState.isTrustedContact = true
+                try { StoreAdapter(context).saveCallContext(ctx) } catch (_: Throwable) {}
+            }
         } else if (state == TelephonyManager.EXTRA_STATE_OFFHOOK) {
             CaregiverPriorityGuard.stopLoudBreakthrough()
             val prev = CallRegistry.current()
-            if (prev == null || prev.number == "Неизвестный номер") {
-                CallRegistry.startCall(CallContext(number, isKnownContact, contactName, System.currentTimeMillis(), 0, false))
+            val activeCtx = if (prev == null || prev.number == "Неизвестный номер") {
+                val created = CallContext(number, isKnownContact, contactName, System.currentTimeMillis(), 0, false)
+                CallRegistry.startCall(created)
+                created
+            } else {
+                prev
             }
-            val svc = Intent(context, AnalysisService::class.java).apply {
-                action = "ACTION_START_CALL"
-                putExtra("number", number)
+            if (activeCtx.isContact) {
+                PipelineState.isTrustedContact = true
+                try { StoreAdapter(context).saveCallContext(activeCtx) } catch (_: Throwable) {}
+            } else {
+                PipelineState.isTrustedContact = false
+                val svc = Intent(context, AnalysisService::class.java).apply {
+                    action = "ACTION_START_CALL"
+                    putExtra("number", activeCtx.number)
+                }
+                try { ContextCompat.startForegroundService(context, svc) } catch (_: Throwable) {}
             }
-            try { ContextCompat.startForegroundService(context, svc) } catch (_: Throwable) {}
         } else if (state == TelephonyManager.EXTRA_STATE_IDLE) {
             CaregiverPriorityGuard.stopLoudBreakthrough()
+            val endedCtx = CallRegistry.current()
             CallRegistry.endCall()
+            if (endedCtx != null && endedCtx.isContact) {
+                val durSec = ((System.currentTimeMillis() - endedCtx.startedAt) / 1000L).toInt().coerceAtLeast(1)
+                try {
+                    val store = StoreAdapter(context)
+                    val rec = SessionRecord(
+                        id = UUID.randomUUID().toString(),
+                        number = endedCtx.contactName ?: endedCtx.number,
+                        startedAt = endedCtx.startedAt,
+                        durationSec = durSec,
+                        level = RiskLevel.CALM,
+                        categoryIds = emptyList(),
+                        phrases = emptyList()
+                    )
+                    store.saveAppState(appendSession(store.getAppState(), rec))
+                } catch (_: Throwable) {}
+            }
+            PipelineState.isTrustedContact = false
             val svc = Intent(context, AnalysisService::class.java).apply { action = "ACTION_STOP_CALL" }
             try { context.startService(svc) } catch (_: Throwable) {}
         }

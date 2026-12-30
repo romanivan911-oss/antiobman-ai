@@ -22,7 +22,15 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-class OverlayController(private val context: Context) {
+interface OverlayPort {
+    var listeningStarted: Boolean
+    var onRedCardDismissed: (() -> Unit)?
+    fun showRedCard(text: String)
+    fun showDoorstepBanner(text: String)
+    fun hide()
+}
+
+class OverlayController(private val context: Context) : OverlayPort {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var overlayView: LinearLayout? = null
@@ -31,9 +39,9 @@ class OverlayController(private val context: Context) {
 
     @Volatile var isVisible: Boolean = false
     @Volatile var isRedCard: Boolean = false
-    @Volatile var listeningStarted: Boolean = false
+    @Volatile override var listeningStarted: Boolean = false
     @Volatile var lastText: String = ""
-    var onRedCardDismissed: (() -> Unit)? = null
+    override var onRedCardDismissed: (() -> Unit)? = null
 
     private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
 
@@ -50,12 +58,12 @@ class OverlayController(private val context: Context) {
         showBanner(text, Color.parseColor("#1B5E20"), autoHideMs = 25_000L, redMode = false)
     }
 
-    fun showRedCard(text: String) {
+    override fun showRedCard(text: String) {
         lastText = text; isVisible = true; isRedCard = true
         showBanner(text, Color.parseColor("#B71C1C"), autoHideMs = 0L, redMode = true, textSp = 18f)
     }
 
-    fun showDoorstepBanner(text: String) {
+    override fun showDoorstepBanner(text: String) {
         lastText = text; isVisible = true; isRedCard = true
         showBanner(text, Color.parseColor("#E65100"), autoHideMs = 45_000L, redMode = false, textSp = 22f)
     }
@@ -246,7 +254,7 @@ class OverlayController(private val context: Context) {
         overlayView?.let { v -> runCatching { wm.removeView(v) } }; overlayView = null
     }
 
-    fun hide() {
+    override fun hide() {
         isVisible = false; isRedCard = false
         mainHandler.post { hideViewOnly() }
     }

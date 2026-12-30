@@ -9,9 +9,8 @@ import com.sovetchik.core.store.StorePort
 import com.sovetchik.platform.AsrPort
 import com.sovetchik.platform.AudioCapture
 import com.sovetchik.platform.NetClient
-import com.sovetchik.platform.OverlayController
+import com.sovetchik.platform.OverlayPort
 import com.sovetchik.service.AnalysisPipeline
-import sun.misc.Unsafe
 import kotlin.test.*
 
 class PipelineTrustedContactTest {
@@ -43,12 +42,14 @@ class PipelineTrustedContactTest {
         override fun saveRiskState(state: RiskState) { risk = state }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun <T> allocateWithoutCtor(clazz: Class<T>): T {
-        val f = Unsafe::class.java.getDeclaredField("theUnsafe")
-        f.isAccessible = true
-        val unsafe = f.get(null) as Unsafe
-        return unsafe.allocateInstance(clazz) as T
+    private class FakeOverlay : OverlayPort {
+        override var listeningStarted: Boolean = false
+        override var onRedCardDismissed: (() -> Unit)? = null
+        var redCardsShown = 0
+        var hideCalls = 0
+        override fun showRedCard(text: String) { redCardsShown++ }
+        override fun showDoorstepBanner(text: String) { redCardsShown++ }
+        override fun hide() { hideCalls++ }
     }
 
     @Test fun trustedContactHelperRespectsManualAndBlacklist() {
@@ -85,11 +86,12 @@ class PipelineTrustedContactTest {
             override fun stop() {}
         }
         val store = FakeStore()
+        val overlay = FakeOverlay()
         val pipeline = AnalysisPipeline(
             store = store,
             audioCapture = AudioCapture(),
             primaryAsr = fakeAsr,
-            overlay = allocateWithoutCtor(OverlayController::class.java),
+            overlay = overlay,
             netClient = NetClient("https://sovetnik.local", "test"),
             enableSpeakerFn = { speakerCalled = true; true },
             answerCallFn = { answerCalled = true; true },
@@ -104,8 +106,12 @@ class PipelineTrustedContactTest {
         assertFalse(speakerCalled)
         assertFalse(answerCalled)
         assertEquals(true, trustedNotified)
+        assertEquals(0, overlay.redCardsShown)
         assertEquals(5, store.getCallContext()?.durationSec)
         assertEquals(RiskLevel.CALM, store.getRiskState()?.level)
-        runCatching { pipeline.stopSession(now = 7000L) }
+
+        pipeline.stopSession(now = 7000L)
+        assertFalse(overlay.listeningStarted)
+        assertTrue(overlay.hideCalls >= 1)
     }
 }

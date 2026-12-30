@@ -7,6 +7,7 @@ import android.telecom.CallScreeningService
 import androidx.core.content.ContextCompat
 import com.sovetchik.core.CallContext
 import com.sovetchik.service.AnalysisService
+import com.sovetchik.service.PipelineState
 
 class CallScreenService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
@@ -20,8 +21,13 @@ class CallScreenService : CallScreeningService() {
         val contacts = ContactsAdapter(applicationContext)
         val contactName = contacts.contactName(number)
         val isKnownContact = contactName != null
-        CallRegistry.startCall(CallContext(number, isKnownContact, contactName, System.currentTimeMillis(), 0, false))
-        if (!isOutgoing || !isKnownContact) {
+        val callCtx = CallContext(number, isKnownContact, contactName, System.currentTimeMillis(), 0, false)
+        CallRegistry.startCall(callCtx)
+        if (isKnownContact) {
+            PipelineState.isTrustedContact = true
+            try { StoreAdapter(applicationContext).saveCallContext(callCtx) } catch (_: Throwable) {}
+        } else {
+            PipelineState.isTrustedContact = false
             val svc = Intent(applicationContext, AnalysisService::class.java).apply {
                 action = "ACTION_START_CALL"
                 putExtra("number", number)

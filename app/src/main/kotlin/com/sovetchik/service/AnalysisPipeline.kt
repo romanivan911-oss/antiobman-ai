@@ -21,7 +21,7 @@ class AnalysisPipeline(
     private val audioCapture: AudioCapture,
     private val primaryAsr: AsrPort,
     private val fallbackAsr: AsrPort? = null,
-    private val overlay: OverlayController,
+    private val overlay: OverlayPort,
     private val netClient: NetClient,
     private val enableSpeakerFn: () -> Boolean = { true },
     private val disableSpeakerFn: () -> Unit = {},

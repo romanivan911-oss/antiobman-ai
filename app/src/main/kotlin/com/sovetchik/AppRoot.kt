@@ -84,8 +84,8 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                     Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
                         Text(
                             text = when {
-                                !listening -> "🛡️ Нажмите «Слушать рядом» для проверки речи"
                                 com.sovetchik.service.PipelineState.isTrustedContact -> "🛡️ Звонок от контакта — алармы отключены"
+                                !listening -> "🛡️ Нажмите «Слушать рядом» для проверки речи"
                                 liveHeardText.isBlank() -> "🟢 Защита активна: говорите..."
                                 else -> "🟢 Услышано: $liveHeardText"
                             },

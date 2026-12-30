@@ -78,6 +78,18 @@ class AnalysisService : Service() {
             PipelineState.isManual = false
             PipelineState.liveText = ""
             StoreAdapter(applicationContext).saveCallContext(callCtx)
+            val ch = "sovetchik_guard_silent"
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                nm.createNotificationChannel(NotificationChannel(ch, "Тихая защита разговора", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); enableVibration(false) })
+            }
+            val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, ch).setContentTitle("Звонок от контакта").setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
+            } else {
+                @Suppress("DEPRECATION") Notification.Builder(this).setContentTitle("Звонок от контакта").setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
+            }
+            startForeground(101, n)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -164,7 +176,7 @@ class AnalysisService : Service() {
         pipeline = null
         PipelineState.isRunning = false
         PipelineState.isManual = false
-        PipelineState.isTrustedContact = false
+        if (CallRegistry.current()?.isContact != true) PipelineState.isTrustedContact = false
         PipelineState.liveText = ""
         try {
             @Suppress("DEPRECATION")
@@ -199,7 +211,7 @@ class AnalysisService : Service() {
         pipeline = null
         PipelineState.isRunning = false
         PipelineState.isManual = false
-        PipelineState.isTrustedContact = false
+        if (CallRegistry.current()?.isContact != true) PipelineState.isTrustedContact = false
         PipelineState.liveText = ""
     }
 
