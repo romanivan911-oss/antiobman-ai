@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -14,10 +15,14 @@ import com.sovetchik.core.AppState
 import com.sovetchik.core.CONTACT_CALL_ACTION_TAG
 import com.sovetchik.core.RiskLevel
 import com.sovetchik.core.summary.SummaryBuilder
+import com.sovetchik.platform.ContactsAdapter
 
 @Composable
 fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
+    val context = LocalContext.current
+    val contacts = remember(context) { ContactsAdapter(context) }
     var showAllCalls by remember { mutableStateOf(false) }
+
     val hiddenCount = remember(state.sessions) {
         state.sessions.count { CONTACT_CALL_ACTION_TAG in it.actions }
     }
@@ -54,6 +59,10 @@ fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
         } else {
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(visibleSessions) { rec ->
+                    val isContactCall = CONTACT_CALL_ACTION_TAG in rec.actions
+                    val resolvedName = remember(rec.number) { contacts.contactName(rec.number) }
+                    val realActions = remember(rec.actions) { rec.actions.filter { it != CONTACT_CALL_ACTION_TAG } }
+
                     val (badgeText, badgeColor) = when (rec.level) {
                         RiskLevel.HIGH -> "ОПАСНО" to Color(0xFFB71C1C)
                         RiskLevel.SUSPICIOUS -> "ПОДОЗРИТЕЛЬНО" to Color(0xFFE65100)
@@ -63,15 +72,23 @@ fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(badgeText, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = badgeColor)
-                            Text("Номер: ${rec.number}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            if (resolvedName != null) {
+                                Text("Контакт: $resolvedName", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                Text("Номер: ${rec.number}", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                Text("Номер: ${rec.number}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            }
                             Text("Время: ${SummaryBuilder.formatRuDate(rec.startedAt)} ${SummaryBuilder.formatRuTime(rec.startedAt)} (${SummaryBuilder.formatDuration(rec.durationSec)})", fontSize = 18.sp)
+                            if (isContactCall) {
+                                Text("Разговор с контактом — алармы отключены", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             if (rec.phrases.isNotEmpty()) {
                                 Text("Слова: ${rec.phrases.joinToString(", ")}", fontSize = 18.sp)
                             }
-                            if (rec.actions.isNotEmpty()) {
+                            if (realActions.isNotEmpty()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text("Действия приложения:", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                rec.actions.forEach { act ->
+                                realActions.forEach { act ->
                                     Text("• $act", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }

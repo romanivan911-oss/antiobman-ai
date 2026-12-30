@@ -126,7 +126,8 @@ class PipelineTrustedContactTest {
         assertEquals("+79991112233", rec.number)
         assertEquals(12, rec.durationSec)
         assertEquals(RiskLevel.CALM, rec.level)
-        assertTrue(CONTACT_CALL_ACTION_TAG in rec.actions)
+        assertEquals("contact_call", CONTACT_CALL_ACTION_TAG)
+        assertTrue("contact_call" in rec.actions)
 
         // Звонок незнакомца не пишется через ветку контактов
         val stranger = CallContext("+79990000000", isContact = false, contactName = null, startedAt = 1000L, durationSec = 0, isBlacklisted = false)

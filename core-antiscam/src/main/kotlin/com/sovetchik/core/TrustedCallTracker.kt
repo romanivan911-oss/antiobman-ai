@@ -2,7 +2,7 @@ package com.sovetchik.core
 
 import java.util.UUID
 
-const val CONTACT_CALL_ACTION_TAG = "Звонок с контактом (алармы отключены)"
+const val CONTACT_CALL_ACTION_TAG = "contact_call"
 
 fun decideContactSessionOnIdle(
     endedCtx: CallContext?,
@@ -11,13 +11,12 @@ fun decideContactSessionOnIdle(
     nowMs: Long,
     id: String = UUID.randomUUID().toString()
 ): SessionRecord? {
-    if (!wasOffhook || endedCtx == null || !endedCtx.isTrustedContact(false)) return null
-    val startTs = if (answeredAtMs > 0L) answeredAtMs else endedCtx.startedAt
-    val durSec = ((nowMs - startTs) / 1000L).toInt().coerceAtLeast(1)
+    if (!wasOffhook || answeredAtMs <= 0L || endedCtx == null || !endedCtx.isTrustedContact(false)) return null
+    val durSec = ((nowMs - answeredAtMs) / 1000L).toInt().coerceAtLeast(1)
     return SessionRecord(
         id = id,
         number = endedCtx.number,
-        startedAt = startTs,
+        startedAt = answeredAtMs,
         durationSec = durSec,
         level = RiskLevel.CALM,
         categoryIds = emptyList(),
