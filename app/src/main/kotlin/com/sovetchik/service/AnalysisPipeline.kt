@@ -134,6 +134,9 @@ class AnalysisPipeline(
         if (now - lastTickAt < Constants.TICK_MS && lastTickAt != 0L) return
         lastTickAt = now
 
+        val isTrustedContact = ctx.isContact && !ctx.isBlacklisted
+        if (isTrustedContact) return
+
         val pcm = audioCapture.takeWindow(1)
         if (pcm.isNotEmpty()) {
             activeAsr?.feed(pcm)
@@ -145,8 +148,6 @@ class AnalysisPipeline(
                 overlay.showRedCard(dfWarning)
             }
         }
-
-        val isTrustedContact = ctx.isContact && !ctx.isBlacklisted
         val combined = recentUtterances.filter { now - it.first <= 15_000L }.joinToString(" ") { it.second }
         if (!isTrustedContact && appContext != null && combined.isNotBlank()) {
             FamilySecretGuard.checkTranscript(appContext, combined, store.getCaregivers())
