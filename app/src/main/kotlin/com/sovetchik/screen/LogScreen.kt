@@ -18,22 +18,33 @@ import com.sovetchik.core.filterLogSessions
 import com.sovetchik.core.isRoutineContactCall
 import com.sovetchik.core.summary.SummaryBuilder
 import com.sovetchik.platform.ContactsAdapter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LogScreen(state: AppState, onBack: () -> Unit, onClear: () -> Unit) {
     val context = LocalContext.current
     val contacts = remember(context) { ContactsAdapter(context) }
     var showAllCalls by remember { mutableStateOf(false) }
+    var contactsVersion by remember { mutableIntStateOf(0) }
 
-    val contactNamesByNumber = remember(state.sessions) {
+    DisposableEffect(contacts) {
+        val observer = contacts.registerObserver { contactsVersion++ }
+        onDispose { contacts.unregisterObserver(observer) }
+    }
+
+    val contactNamesByNumber by produceState(initialValue = emptyMap<String, String>(), state.sessions, contactsVersion) {
         val contactNumbers = state.sessions.filter { it.isRoutineContactCall() }.map { it.number }.distinct()
-        contacts.resolveContactNames(contactNumbers)
+        value = withContext(Dispatchers.IO) {
+            contacts.resolveContactNames(contactNumbers)
+        }
     }
-    val hiddenCount = remember(state.sessions) {
-        state.sessions.count { it.isRoutineContactCall() }
-    }
-    val visibleSessions = remember(state.sessions, showAllCalls) {
-        filterLogSessions(state.sessions, showAllCalls)
+
+    val (visibleSessions, hiddenCount) = remember(state.sessions, showAllCalls) {
+        val filteredOnly = filterLogSessions(state.sessions, showAllCalls = false)
+        val hidden = (state.sessions.size - filteredOnly.size).coerceAtLeast(0)
+        val visible = if (showAllCalls) state.sessions.reversed() else filteredOnly
+        visible to hidden
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
