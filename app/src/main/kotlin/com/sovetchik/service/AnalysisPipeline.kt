@@ -57,8 +57,9 @@ class AnalysisPipeline(
         manualMode = manual
         lastSpeechAtMs = now
         lastHitAtMs = now
+        val isTrustedContact = !manual && ctx.isContact && !ctx.isBlacklisted
         val speakerOk = enableSpeakerFn()
-        if (!manual) {
+        if (!manual && !isTrustedContact) {
             onSpeakerHint(!speakerOk)
             answerCallFn()
         }
@@ -75,17 +76,20 @@ class AnalysisPipeline(
         store.saveCallContext(ctx)
         store.saveRiskState(currentRisk)
 
-        val cb: (String) -> Unit = { text ->
-            onTranscriptChunk(text, System.currentTimeMillis())
+        if (isTrustedContact) {
+            onLiveTranscript("__TRUSTED_CONTACT__")
+        } else {
+            val cb: (String) -> Unit = { text ->
+                onTranscriptChunk(text, System.currentTimeMillis())
+            }
+            activeAsr = when {
+                primaryAsr.start(cb) -> primaryAsr
+                fallbackAsr?.start(cb) == true -> fallbackAsr
+                else -> null
+            }
+            audioCapture.start()
+            gemmaAnalyzer?.prepareAsync()
         }
-
-        activeAsr = when {
-            primaryAsr.start(cb) -> primaryAsr
-            fallbackAsr?.start(cb) == true -> fallbackAsr
-            else -> null
-        }
-        audioCapture.start()
-        gemmaAnalyzer?.prepareAsync()
 
         overlay.listeningStarted = true
         overlay.onRedCardDismissed = {
@@ -134,8 +138,12 @@ class AnalysisPipeline(
         if (now - lastTickAt < Constants.TICK_MS && lastTickAt != 0L) return
         lastTickAt = now
 
-        val isTrustedContact = ctx.isContact && !ctx.isBlacklisted
-        if (isTrustedContact) return
+        val isTrustedContact = !manualMode && ctx.isContact && !ctx.isBlacklisted
+        if (isTrustedContact) {
+            val updatedCtx = ctx.copy(durationSec = ((now - ctx.startedAt) / 1000L).toInt().coerceAtLeast(ctx.durationSec))
+            store.saveCallContext(updatedCtx)
+            return
+        }
 
         val pcm = audioCapture.takeWindow(1)
         if (pcm.isNotEmpty()) {
