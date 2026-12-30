@@ -77,14 +77,14 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
             "main" -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (listening) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        containerColor = if (listening || com.sovetchik.service.PipelineState.isTrustedContact) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                     ),
                     modifier = Modifier.fillMaxWidth().height(74.dp).padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
                         Text(
                             text = when {
-                                com.sovetchik.service.PipelineState.isTrustedContact -> "🛡️ Звонок от контакта — алармы отключены"
+                                com.sovetchik.service.PipelineState.isTrustedContact -> "🛡️ Звонок контакту — алармы отключены"
                                 !listening -> "🛡️ Нажмите «Слушать рядом» для проверки речи"
                                 liveHeardText.isBlank() -> "🟢 Защита активна: говорите..."
                                 else -> "🟢 Услышано: $liveHeardText"
@@ -93,7 +93,7 @@ fun AppRoot(store: StoreAdapter, context: Context, initialSharedText: String = "
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (listening) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (listening || com.sovetchik.service.PipelineState.isTrustedContact) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

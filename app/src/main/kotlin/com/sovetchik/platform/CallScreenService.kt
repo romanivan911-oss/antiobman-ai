@@ -6,6 +6,7 @@ import android.telecom.Call
 import android.telecom.CallScreeningService
 import androidx.core.content.ContextCompat
 import com.sovetchik.core.CallContext
+import com.sovetchik.core.isTrustedContact
 import com.sovetchik.service.AnalysisService
 import com.sovetchik.service.PipelineState
 
@@ -23,7 +24,7 @@ class CallScreenService : CallScreeningService() {
         val isKnownContact = contactName != null
         val callCtx = CallContext(number, isKnownContact, contactName, System.currentTimeMillis(), 0, false)
         CallRegistry.startCall(callCtx)
-        if (isKnownContact) {
+        if (callCtx.isTrustedContact(false)) {
             PipelineState.isTrustedContact = true
             try { StoreAdapter(applicationContext).saveCallContext(callCtx) } catch (_: Throwable) {}
         } else {
