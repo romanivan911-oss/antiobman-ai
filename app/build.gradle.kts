@@ -1,3 +1,4 @@
+import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -10,16 +11,19 @@ android {
         applicationId = "com.sovetchik.antiscam"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.0-rc1"
+        versionCode = 6
+        versionName = "1.0.0"
         multiDexEnabled = true
     }
     signingConfigs {
         create("release") {
-            storeFile = file("prerelease.keystore")
-            storePassword = System.getenv("OBEREG_KEYSTORE_PASS") ?: "obereg2026"
-            keyAlias = "obereg_prerelease"
-            keyPassword = System.getenv("OBEREG_KEY_PASS") ?: "obereg2026"
+            val props = Properties()
+            val propsFile = rootProject.file("keystore.properties")
+            if (propsFile.exists()) propsFile.inputStream().use { props.load(it) }
+            storeFile = rootProject.file(props.getProperty("storeFile", "app/prerelease.keystore"))
+            storePassword = props.getProperty("storePassword", "obereg2026")
+            keyAlias = props.getProperty("keyAlias", "obereg_prerelease")
+            keyPassword = props.getProperty("keyPassword", "obereg2026")
         }
     }
     buildTypes {

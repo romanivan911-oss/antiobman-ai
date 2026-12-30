@@ -12,6 +12,7 @@ import com.sovetchik.platform.*
 
 object PipelineState {
     var isRunning: Boolean = false
+    var isManual: Boolean = false
     @Volatile var liveText: String = ""
 }
 
@@ -36,6 +37,15 @@ class AnalysisService : Service() {
             val i = Intent(ctx, AnalysisService::class.java).setAction(ACTION_STOP_MANUAL)
             ctx.startService(i)
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (PipelineState.isManual) {
+            stopInternal()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -118,6 +128,7 @@ class AnalysisService : Service() {
                 CallRegistry.current() ?: CallContext(num, false, null, now, 0, false)
             }
             PipelineState.liveText = ""
+            PipelineState.isManual = isManual
             PipelineState.isRunning = true
             p.startSession(callCtx, now, manual = isManual)
             pipeline = p
@@ -128,6 +139,7 @@ class AnalysisService : Service() {
     private fun onManualAutoStopped() {
         pipeline = null
         PipelineState.isRunning = false
+        PipelineState.isManual = false
         PipelineState.liveText = ""
         try {
             @Suppress("DEPRECATION")
@@ -161,6 +173,7 @@ class AnalysisService : Service() {
         pipeline?.stopSession()
         pipeline = null
         PipelineState.isRunning = false
+        PipelineState.isManual = false
         PipelineState.liveText = ""
     }
 
