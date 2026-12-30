@@ -19,11 +19,13 @@ android {
         create("release") {
             val props = Properties()
             val propsFile = rootProject.file("keystore.properties")
-            if (propsFile.exists()) propsFile.inputStream().use { props.load(it) }
-            storeFile = rootProject.file(props.getProperty("storeFile", "app/prerelease.keystore"))
-            storePassword = props.getProperty("storePassword", "obereg2026")
-            keyAlias = props.getProperty("keyAlias", "obereg_prerelease")
-            keyPassword = props.getProperty("keyPassword", "obereg2026")
+            if (propsFile.exists()) {
+                propsFile.inputStream().use { props.load(it) }
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
         }
     }
     buildTypes {

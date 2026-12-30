@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.sovetchik.core.CallContext
 import com.sovetchik.core.isTrustedContact
@@ -14,7 +17,7 @@ import com.sovetchik.platform.*
 object PipelineState {
     var isRunning: Boolean = false
     var isManual: Boolean = false
-    @Volatile var isTrustedContact: Boolean = false
+    var isTrustedContact by mutableStateOf(false)
     @Volatile var liveText: String = ""
 }
 
@@ -70,6 +73,14 @@ class AnalysisService : Service() {
             CallRegistry.current() ?: CallContext(num, false, null, now, 0, false)
         }
         val trusted = callCtx.isTrustedContact(isManual)
+        if (trusted) {
+            PipelineState.isTrustedContact = true
+            PipelineState.isManual = false
+            PipelineState.liveText = ""
+            StoreAdapter(applicationContext).saveCallContext(callCtx)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val ch = "sovetchik_guard_silent"
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

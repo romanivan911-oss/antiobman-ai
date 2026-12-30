@@ -5,9 +5,52 @@ import com.sovetchik.core.policy.builtInCategories
 import com.sovetchik.core.policy.match
 import com.sovetchik.core.policy.tokens
 import com.sovetchik.core.score.evaluateState
+import com.sovetchik.core.store.StorePort
+import com.sovetchik.platform.AsrPort
+import com.sovetchik.platform.AudioCapture
+import com.sovetchik.platform.NetClient
+import com.sovetchik.platform.OverlayController
+import com.sovetchik.service.AnalysisPipeline
+import sun.misc.Unsafe
 import kotlin.test.*
 
 class PipelineTrustedContactTest {
+    private class FakeStore : StorePort {
+        private var ctx: CallContext? = null
+        private var risk: RiskState? = RiskState(RiskLevel.CALM, 0, emptyList(), "", "")
+        private val sessions = mutableListOf<SessionRecord>()
+        private val hits = mutableListOf<TriggerHit>()
+        private var appState = AppState()
+        override fun getCategories(): List<Category> = builtInCategories()
+        override fun saveCategories(categories: List<Category>) {}
+        override fun getCaregivers(): List<Caregiver> = emptyList()
+        override fun saveCaregivers(caregivers: List<Caregiver>) {}
+        override fun getSessions(): List<SessionRecord> = sessions
+        override fun saveSessions(sessions: List<SessionRecord>) { this.sessions.clear(); this.sessions.addAll(sessions) }
+        override fun getAppState(): AppState = appState
+        override fun saveAppState(state: AppState) { appState = state }
+        override fun getInstallId(): String = "test-install"
+        override fun saveInstallId(installId: String) {}
+        override fun isOnboardingDone(): Boolean = true
+        override fun setOnboardingDone(done: Boolean) {}
+        override fun isSosEnabled(): Boolean = true
+        override fun setSosEnabled(enabled: Boolean) {}
+        override fun getTriggerHits(): List<TriggerHit> = hits
+        override fun saveTriggerHits(hits: List<TriggerHit>) { this.hits.clear(); this.hits.addAll(hits) }
+        override fun getCallContext(): CallContext? = ctx
+        override fun saveCallContext(context: CallContext) { this.ctx = context }
+        override fun getRiskState(): RiskState? = risk
+        override fun saveRiskState(state: RiskState) { risk = state }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> allocateWithoutCtor(clazz: Class<T>): T {
+        val f = Unsafe::class.java.getDeclaredField("theUnsafe")
+        f.isAccessible = true
+        val unsafe = f.get(null) as Unsafe
+        return unsafe.allocateInstance(clazz) as T
+    }
+
     @Test fun trustedContactHelperRespectsManualAndBlacklist() {
         val daughter = CallContext("+79991112233", isContact = true, contactName = "Дочь", startedAt = 1000L, durationSec = 10, isBlacklisted = false)
         assertTrue(daughter.isTrustedContact(manual = false))
@@ -28,5 +71,41 @@ class PipelineTrustedContactTest {
         assertEquals(RiskLevel.CALM, risk.level)
         assertEquals(0, risk.score)
         assertTrue(risk.hits.isEmpty())
+    }
+
+    @Test fun pipelineSkipsAsrSpeakerAndAnswerOnTrustedContactTick() {
+        var asrStarted = false
+        var speakerCalled = false
+        var answerCalled = false
+        var trustedNotified: Boolean? = null
+
+        val fakeAsr = object : AsrPort {
+            override fun start(onPartial: (String) -> Unit): Boolean { asrStarted = true; return true }
+            override fun feed(pcm: ShortArray) {}
+            override fun stop() {}
+        }
+        val store = FakeStore()
+        val pipeline = AnalysisPipeline(
+            store = store,
+            audioCapture = AudioCapture(),
+            primaryAsr = fakeAsr,
+            overlay = allocateWithoutCtor(OverlayController::class.java),
+            netClient = NetClient("https://sovetnik.local", "test"),
+            enableSpeakerFn = { speakerCalled = true; true },
+            answerCallFn = { answerCalled = true; true },
+            onTrustedContactChanged = { trustedNotified = it }
+        )
+
+        val daughter = CallContext("+79991112233", isContact = true, contactName = "Дочь", startedAt = 1000L, durationSec = 0, isBlacklisted = false)
+        pipeline.startSession(daughter, now = 1000L, manual = false)
+        pipeline.onTick(now = 6000L)
+
+        assertFalse(asrStarted)
+        assertFalse(speakerCalled)
+        assertFalse(answerCalled)
+        assertEquals(true, trustedNotified)
+        assertEquals(5, store.getCallContext()?.durationSec)
+        assertEquals(RiskLevel.CALM, store.getRiskState()?.level)
+        runCatching { pipeline.stopSession(now = 7000L) }
     }
 }
