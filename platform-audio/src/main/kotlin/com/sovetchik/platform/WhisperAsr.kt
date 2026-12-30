@@ -69,7 +69,7 @@ class WhisperAsr(
     }
 
     private fun processFrameLocked(frame: ShortArray, out: MutableList<ShortArray>) {
-        val speech = Vad.isSpeech(frame, -34.0)
+        val speech = Vad.isSpeech(frame, -46.0)
         if (!inSpeech) {
             if (speech) {
                 inSpeech = true

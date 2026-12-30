@@ -28,20 +28,11 @@ class AudioCapture(private val profile: Profile = Profile.CALL) {
         ).coerceAtLeast(3200)
 
         val sources = if (profile == Profile.NEARBY) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                intArrayOf(
-                    MediaRecorder.AudioSource.UNPROCESSED,
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    MediaRecorder.AudioSource.CAMCORDER,
-                    MediaRecorder.AudioSource.MIC
-                )
-            } else {
-                intArrayOf(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    MediaRecorder.AudioSource.CAMCORDER,
-                    MediaRecorder.AudioSource.MIC
-                )
-            }
+            intArrayOf(
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.CAMCORDER
+            )
         } else {
             intArrayOf(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -82,7 +73,7 @@ class AudioCapture(private val profile: Profile = Profile.CALL) {
                 while (running.get()) {
                     val read = activeRecorder.read(chunk, 0, chunk.size)
                     if (read > 0) {
-                        val gain = if (profile == Profile.NEARBY) 2 else 1
+                        val gain = if (profile == Profile.NEARBY) 4 else 1
                         for (i in 0 until read) {
                             val s = (chunk[i].toInt() * gain).coerceIn(-32768, 32767).toShort()
                             buffer.add(s)
